@@ -1,0 +1,89 @@
+// 運命の札(Phase 1 の試作8枚)
+import { S, U, SourceKind, DelayedKind } from "../types.ts";
+import { card, fateIds, CARDS, cardId } from "../registry.ts";
+import {
+  applyStatus, gs, gu, su, ss, alive, behind, hit, addDelayed, registerDelayed, livingOf, cleanse, heal,
+  enemySide, sideOf, rand, DK, DELAY_REVIVE_ID,
+} from "../core.ts";
+import { DELAY_RANDOM_KO } from "./common.ts";
+
+const ASB = SourceKind.Attack | SourceKind.Skill | SourceKind.Burst;
+
+card({ key: "落日", name: "落日", kind: "fate", cost: 3, target: "allyAny", play() {},
+  fate: {
+    powerPct: (_g, _u, src) => (src & ASB ? 5 : 0),
+    onEquip: (ctx, u) => applyStatus(ctx.g, u, S.Growth, 5),
+    onTurnStart: (ctx, u) => applyStatus(ctx.g, u, S.Growth, 5),
+  } });
+
+card({ key: "安息の口づけ", name: "安息の口づけ", kind: "fate", cost: 5, target: "allyAny", play() {},
+  fate: {
+    onEquip: (ctx, u) => applyStatus(ctx.g, u, S.SpecialEff, 3),
+    onKill: (ctx, _u, victim, overkill) => {
+      if (overkill <= 0) return;
+      const b = behind(ctx.g, victim);
+      if (b >= 0) hit({ ...ctx, self: -1, card: null, src: SourceKind.Other }, b, overkill, { kind: DK.Normal });
+    },
+  } });
+
+card({ key: "極夜と暁", name: "極夜と暁", kind: "fate", cost: 2, target: "allyAny", play() {},
+  fate: {
+    onBeforeDeath: (ctx, u) => {
+      const g = ctx.g;
+      su(g, u, U.Hp, 1);
+      su(g, u, U.FateDefId, 0);
+      applyStatus(g, u, S.Barrier, 1);
+      if (livingOf(g, sideOf(u)).length === 1) {
+        addDelayed(g, { side: sideOf(u), kind: DelayedKind.Other, sourceUnit: u, targetUnit: -1, effectId: DELAY_RANDOM_KO, value: 0 });
+      }
+      return true;
+    },
+  } });
+
+card({ key: "活性", name: "活性", kind: "fate", cost: 3, target: "allyAny", play() {},
+  fate: {
+    onDeath: (ctx, u) => {
+      addDelayed(ctx.g, { side: sideOf(u), kind: DelayedKind.Other, sourceUnit: -1, targetUnit: u, effectId: DELAY_REVIVE_ID, value: 20 });
+    },
+  } });
+
+const DELAY_SAIL = registerDelayed((ctx, d) => {
+  const u = d.targetUnit;
+  if (!alive(ctx.g, u)) return;
+  const n = cleanse(null, ctx.g, u, "debuff");
+  if (n === 0) heal({ ...ctx, self: u }, u, 10);
+});
+card({ key: "導きの帆", name: "導きの帆", kind: "fate", cost: 3, target: "allyAny", play() {},
+  fate: {
+    onTurnEnd: (ctx, u) => addDelayed(ctx.g, { side: sideOf(u), kind: DelayedKind.Other, sourceUnit: u, targetUnit: u, effectId: DELAY_SAIL, value: 0 }),
+  } });
+
+function buryPain(ctx: { g: import("../types.ts").GameState }, u: number) {
+  const g = ctx.g;
+  const hand = g.players[enemySide(sideOf(u))].hand;
+  const idx: number[] = hand.map((_, i) => i);
+  for (let i = 0; i < 2 && idx.length; i++) {
+    const c = hand[idx.splice(rand(g, idx.length), 1)[0]];
+    c.buriedPain += 6;
+    c.buriedPainSide = sideOf(u);
+  }
+}
+card({ key: "埋もれた痛み", name: "埋もれた痛み", kind: "fate", cost: 2, target: "allyAny", play() {},
+  fate: { onEquip: (ctx, u) => buryPain(ctx, u), onTurnEnd: (ctx, u) => buryPain(ctx, u) } });
+
+card({ key: "青石の玉座", name: "青石の玉座", kind: "fate", cost: 1, target: "allyAny", play() {},
+  fate: {
+    onTurnEnd: (ctx, u) => {
+      for (const c of ctx.g.players[sideOf(u)].hand) if (c.owner === u && CARDS[c.defId].kind === "skill") c.powerPctMod += 25;
+    },
+  } });
+
+card({ key: "魂の誕生", name: "魂の誕生", kind: "fate", cost: "null", retain: true, target: "none", play() {},
+  retainAfterPlay(ctx, self) {
+    const pool = fateIds().filter((id) => id !== cardId("魂の誕生"));
+    const id = pool[rand(ctx.g, pool.length)];
+    self.defId = id;
+    self.costMod = -1;
+  } });
+
+void gu; void ss; void gs;

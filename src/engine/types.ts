@@ -1,0 +1,245 @@
+// engine の型。設計:Neon E0 2往復目(2026-12-14)。state はフラット(TypedArray+数値だけのオブジェクト)
+
+export type Side = 0 | 1;
+/** 覚醒体の index。0..3 = Side0 の slot0..3、4..7 = Side1 の slot0..3 */
+export type UnitIdx = number;
+
+export const enum U {
+  Alive = 0,
+  Hp,
+  MaxHp,
+  InitMaxHp,
+  Shield,
+  Madness,
+  PrevTurnHp,
+  PrevTurnShield,
+  CurTurnHp,
+  CurTurnShield,
+  FateDefId, // 0 = 未装備
+  FateCounter,
+  FateTurnUsed,
+  STRIDE,
+}
+
+/** 覚醒体の状態。表は rules/statusTable.ts */
+export const enum S {
+  Taunt = 0,
+  Charge,
+  Vulnerable, // 軟化
+  Sturdy, // 堅固
+  Empower, // 強化
+  Weaken, // 倦怠
+  WeakPoint, // 弱点
+  SpecialEff, // 特効
+  TempSpecialEff, // 一時的な特効
+  SpecialEffDown, // 特効減少
+  Strength, // 力
+  Barrier,
+  Counter, // 反撃
+  Paralyze,
+  FullParalyze,
+  Entangle, // 纏着
+  Poison,
+  Bleed,
+  Coma,
+  ComaResist,
+  Slow, // 鈍化
+  Grief, // 重傷
+  Void, // 虚無
+  Countdown,
+  BlissfulSleep, // 極上の睡眠
+  SinMark, // 罪の印
+  OnceInLifetime, // 一期一会
+  Growth, // 成長(%)
+  FeatherSeed, // 羽の種
+  Confusion, // 認知錯乱
+  CardInhibit, // カード阻害
+  MadnessSeal, // 狂気封印
+  DeathMatch, // 死闘
+  ApBorrow, // 行動力の前借り
+  // ここから内部の印(解除の対象外)
+  ParalyzedThisTurn,
+  FateDisabledThisTurn,
+  RotanBuff, // 0:なし 1:付与中・攻撃未使用 2:攻撃使用済み
+  LilyPainMadness,
+  FaintGravity,
+  KaexSkillLeft,
+  TaisBloodGuide,
+  OrlaEmpowered,
+  SayaNextCostMinus2,
+  PrivateRestNext2x,
+  MirrorNextAtk,
+  CruelBowDiscard,
+  Spare1,
+  NUM, // = 47
+}
+
+export const enum CardFlag {
+  None = 0,
+  Phantom = 1 << 0, // 幻影
+  VoidCard = 1 << 1, // 虚無が付いたカード
+  Retain = 1 << 2, // 保有
+}
+
+export interface CardInst {
+  uid: number;
+  defId: number;
+  origDefId: number;
+  owner: number; // 0..7 = 覚醒体、-1 = 人(キーオーダー・運命の札・幻視など)
+  costMod: number; // 準備・効果による増減(鈍化は含めない)
+  phantomDisc: number; // 幻影の「次の使用だけ」の割引
+  usesLeft: number; // 0 = 使い切り、1..N = 残り回数
+  flags: number;
+  buriedPain: number;
+  buriedPainSide: number;
+  powerPctMod: number; // 青石の玉座など
+  bonusDmg: number; // 連鎖する剣技など
+}
+
+export const enum DelayedKind {
+  Heal = 0, // 遅延治癒
+  Madness = 1, // 遅延狂気
+  Other = 2,
+}
+
+export interface DelayedEffect {
+  side: Side; // どちらのターンで発火するか
+  timing: 0 | 1; // 0 = ターン開始、1 = ターン終了
+  turnsLeft: number;
+  kind: DelayedKind;
+  sourceUnit: number;
+  targetUnit: number; // -1 = 全体・人
+  effectId: number; // defs/delayed.ts の id
+  value: number;
+}
+
+export interface PlayerState {
+  ap: number;
+  apMax: number;
+  hand: CardInst[];
+  deck: CardInst[];
+  returnPool: CardInst[];
+  cardsPlayed: number;
+  skillsPlayed: number;
+  attacksPlayed: number;
+  apSpentThisTurn: number;
+  lastSkillDefId: number;
+  skillHistory: number[];
+  ramonnaCursor: number;
+  turnsTaken: number; // このプレイヤーが始めたターンの数
+}
+
+export type PendingKind = "pickAddToHand" | "pickKeyOrder";
+
+export interface PendingChoice {
+  kind: PendingKind;
+  side: Side;
+  sourceUnit: number;
+  options: number[]; // defId
+  costZero: boolean;
+}
+
+export interface GameState {
+  turn: number; // 通算のターン数(1始まり)
+  round: number; // 先攻のターンが始まるたびに+1
+  active: Side;
+  firstSide: Side;
+  winner: -1 | 0 | 1 | 2; // 2 = 引き分け(安全弁)
+  seq: number;
+  rng: number;
+  charIds: Int16Array; // 8
+  u: Int16Array; // 8 * U.STRIDE
+  st: Int16Array; // 8 * S.NUM
+  players: [PlayerState, PlayerState];
+  delayed: DelayedEffect[];
+  pending: PendingChoice | null;
+}
+
+// ---- 静的定義 ----
+
+export type CardKind = "attack" | "skill" | "keyOrder" | "fate";
+
+/** 対象の形 */
+export type TargetSpec =
+  | "none"
+  | "enemy" // 生きている敵1体(挑発を考慮)
+  | "enemyAny" // 生きている敵1体(挑発を無視)
+  | "ally" // 生きている味方1体
+  | "allyAny" // 味方1体(死亡も含む。運命の札・復活)
+  | "allyDead" // 死亡した味方1体
+  | "anyOther" // 自身以外の生きている覚醒体
+  | "any"; // 生きている覚醒体
+
+export interface PlayArgs {
+  target: number; // -1 = なし
+  choice: number;
+}
+
+export interface CardDef {
+  id: number;
+  key: string; // 一意の名前(例 "アルバ/3")
+  name: string;
+  kind: CardKind;
+  /** 数字 = 行動力消費、"null" = 消費なし、"x" = 残りすべて */
+  cost: number | "null" | "x";
+  asAttack?: boolean; // 「攻撃」として扱う
+  derived?: boolean; // 派生カード
+  uses?: number; // ○回使用可能
+  prepare?: number; // 準備
+  phantom?: boolean; // 幻影
+  retain?: boolean; // 保有(手札で働く。自分では使えない)
+  choices?: number; // 選択肢の数(既定 1)
+  target: TargetSpec | ((choice: number) => TargetSpec);
+  play: (ctx: Ctx, a: PlayArgs) => void;
+  /** 運命の札の hook(装備時に働く) */
+  fate?: FateHooks;
+}
+
+export interface FateHooks {
+  onEquip?: (ctx: Ctx, unit: number) => void;
+  onTurnStart?: (ctx: Ctx, unit: number) => void;
+  onTurnEnd?: (ctx: Ctx, unit: number) => void;
+  onDeath?: (ctx: Ctx, unit: number) => void;
+  /** 致死を防いだら true */
+  onBeforeDeath?: (ctx: Ctx, unit: number) => boolean;
+  /** 装備者が敵を撃破した。overkill = 余ったダメージ */
+  onKill?: (ctx: Ctx, unit: number, victim: number, overkill: number) => void;
+  onCleanse?: (ctx: Ctx, unit: number, removed: number) => void;
+  /** 与えるダメージ・治癒・シールドの%加算(攻撃・スキル・狂気解放の別を見る) */
+  powerPct?: (g: GameState, unit: number, src: SourceKind) => number;
+}
+
+export const enum SourceKind {
+  Attack = 1,
+  Skill = 2,
+  Burst = 4,
+  Other = 8,
+}
+
+export interface CharDef {
+  key: string;
+  name: string;
+  attr: "守護" | "闘争" | "知恵" | "凶星" | "祝福";
+  hp: number;
+  skills: string[]; // CardDef.key × 3
+  burst: {
+    target: TargetSpec | ((choice: number) => TargetSpec);
+    choices?: number;
+    play: (ctx: Ctx, a: PlayArgs) => void;
+  };
+}
+
+export interface Team {
+  chars: string[]; // CharDef.key × 4(並び順)
+  keyOrders: string[]; // CardDef.key × 2
+  fates: string[]; // CardDef.key × 4
+}
+
+/** カード効果から呼ぶ道具。実装は core.ts */
+export interface Ctx {
+  g: GameState;
+  side: Side;
+  self: number; // 使った覚醒体(-1 = 人)
+  card: CardInst | null;
+  src: SourceKind;
+}

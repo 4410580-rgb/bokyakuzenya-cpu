@@ -7,7 +7,8 @@
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "node --import tsx --test test/*.test.ts"
+    "test": "node --import tsx --test test/*.test.ts",
+    "fuzz": "tsx scripts/fuzz.ts"
   },
   "repository": {
     "type": "git",

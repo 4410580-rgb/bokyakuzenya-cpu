@@ -1,0 +1,8 @@
+// engine の入口。defs を読み込んで登録してから使う
+import "./defs/common.ts";
+import "./defs/chars.ts";
+import "./defs/fates.ts";
+
+export * from "./types.ts";
+export * from "./core.ts";
+export * from "./registry.ts";
