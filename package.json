@@ -1,0 +1,28 @@
+{
+  "name": "bokyakuzenya-cpu",
+  "version": "1.0.0",
+  "description": "忘却前夜 対人戦CPU:ルール engine・CPU・デッキ探索",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/4410580-rgb/bokyakuzenya-cpu.git"
+  },
+  "bugs": {
+    "url": "https://github.com/4410580-rgb/bokyakuzenya-cpu/issues"
+  },
+  "homepage": "https://github.com/4410580-rgb/bokyakuzenya-cpu#readme",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  },
+  "private": true,
+  "type": "module"
+}
