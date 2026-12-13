@@ -1,7 +1,7 @@
 // 確認用の対戦ページ:実機の戦闘画面の配置に合わせた UI。敵も味方も自分で操作し、番の側を左に出す
 import {
   newGame, legalActions, step, cloneGame, gu, gs, alive, effCost, handLimit, U, S, CARDS, CHAR_LIST,
-  aKind, aIndex, aTarget, aChoice, AK, type GameState, type Action, type Team, type Side,
+  aKind, aIndex, aTarget, aChoice, AK, pack, type GameState, type Action, type Team, type Side,
 } from "../engine/index.ts";
 import { STATUS, Kind } from "../engine/rules/statusTable.ts";
 import { PROTO_TEAMS } from "../verify/teams.ts";
@@ -20,6 +20,9 @@ let sel: number | null = null; // 手札の index、または -1-u(狂気解放)
 let selChoice: number | null = null;
 let pops: { u: number; text: string; cls: string }[] = [];
 let cpuTimer = 0;
+let mullMask = 0;
+let view = { s: 1, rot: false };
+let bannerTimer = 0, randomTimer = 0, turnTimer = 0;
 const isCpu = (side: number) => (($(side === 0 ? "ctlA" : "ctlB") as HTMLSelectElement).value === "c");
 function cpuTick() {
   clearTimeout(cpuTimer);
@@ -41,9 +44,11 @@ function fit() {
   if (h > w) {
     const s = Math.min(h / 2340, w / 1080);
     st.style.transform = `translate(-50%,-50%) rotate(90deg) scale(${s})`;
+    view = { s, rot: true };
   } else {
     const s = Math.min(w / 2340, h / 1080);
     st.style.transform = `translate(-50%,-50%) scale(${s})`;
+    view = { s, rot: false };
   }
 }
 addEventListener("resize", fit);
@@ -64,6 +69,7 @@ function start() {
 
 function describe(a: Action): string {
   const k = aKind(a);
+  if (k === AK.Mulligan) { let n = 0; for (let m = aIndex(a); m; m >>= 1) n += m & 1; return `${SIDE_NAME[g.active]} がマリガン(${n}枚置き換え)`; }
   if (k === AK.EndTurn) return `${SIDE_NAME[g.active]} がターン終了`;
   if (k === AK.Pending) return `選択:${CARDS[g.pending!.options[aIndex(a)]].name}`;
   const t = aTarget(a);
@@ -75,10 +81,27 @@ function describe(a: Action): string {
   return `${who}「${d.name}」${ch}${t >= 0 ? " → " + unitName(t) : ""}`;
 }
 
+function bannerFor(a: Action): { name: string; text: string } | null {
+  const k = aKind(a);
+  if (k === AK.Burst) { const ch = charOf(aIndex(a)); return { name: `${ch.name} の狂気解放`, text: BURST_TEXT[ch.key] ?? "" }; }
+  if (k === AK.PlayCard) { const c = g.players[g.active].hand[aIndex(a)]; return { name: CARDS[c.defId].name, text: textOf(c.defId) }; }
+  return null;
+}
+function flash(id: string, html: string | null, ms: number, timer: number): number {
+  const el = $(id);
+  if (html !== null) el.innerHTML = html;
+  el.classList.add("on");
+  clearTimeout(timer);
+  return setTimeout(() => el.classList.remove("on"), ms) as unknown as number;
+}
+
 function act(a: Action) {
   const line = describe(a);
+  const bn = bannerFor(a);
   const before: number[] = [];
-  for (let u = 0; u < 8; u++) before.push(gu(g, u, U.Hp), gu(g, u, U.Shield), gu(g, u, U.Alive));
+  const mdBefore: number[] = [];
+  for (let u = 0; u < 8; u++) { before.push(gu(g, u, U.Hp), gu(g, u, U.Shield), gu(g, u, U.Alive)); mdBefore.push(gu(g, u, U.Madness)); }
+  const phaseBefore = g.phase;
   history.push(cloneGame(g));
   if (history.length > 300) history.shift();
   const turnBefore = g.turn;
@@ -91,12 +114,22 @@ function act(a: Action) {
     const parts: string[] = [];
     if (dh) { parts.push(`ライフ${dh > 0 ? "+" : ""}${dh}`); pops.push({ u, text: (dh > 0 ? "+" : "") + dh, cls: dh > 0 ? "heal" : "dmg" }); }
     if (ds) { parts.push(`シールド${ds > 0 ? "+" : ""}${ds}`); if (!dh) pops.push({ u, text: (ds > 0 ? "+" : "") + ds, cls: "sh" }); }
+    const dm = gu(g, u, U.Madness) - mdBefore[u];
+    if (dm > 0 && alive(g, u) && !dh && !ds) pops.push({ u, text: `+${dm}`, cls: "md" });
     if (died) parts.push("撃破");
     if (rev) parts.push("復活");
     if (parts.length) ch.push(`${unitName(u)} ${parts.join(" ")}`);
   }
   log.unshift(line + (ch.length ? `:${ch.join("、")}` : ""));
-  if (g.turn !== turnBefore) log.unshift(`── ターン${g.turn}(${SIDE_NAME[g.active]} の番)`);
+  if (g.turn !== turnBefore) {
+    log.unshift(`── ターン${g.turn}(${SIDE_NAME[g.active]} の番)`);
+    turnTimer = flash("turnBanner", `<div class="mincho">${SIDE_NAME[g.active]} のターン</div>`, 1300, turnTimer);
+  }
+  if (bn) {
+    bannerTimer = flash("banner", `<b class="mincho">${esc(bn.name)}</b><span>${esc(bn.text)}</span>`, 1800, bannerTimer);
+    if (bn.text.includes("ランダム")) randomTimer = flash("random", null, 1000, randomTimer);
+  }
+  if (phaseBefore === 1) mullMask = 0;
   if (g.winner !== -1) log.unshift(g.winner === 2 ? "引き分け" : `${SIDE_NAME[g.winner]} の勝ち`);
   sel = null; selChoice = null;
   render();
@@ -194,8 +227,43 @@ function cardHtml(i: number, n: number, playable: boolean): string {
   </button>`;
 }
 
+function faceHtml(defId: number, owner: number, cost: string, cls = "", tags = ""): string {
+  const d = CARDS[defId];
+  let pic: string;
+  if (d.kind === "fate") pic = fateArt(d.name);
+  else if (owner >= 0) { const ch = charOf(owner); pic = `<div class="ph" style="--ac:${ATTR[ch.attr]}">${esc(ch.name)}</div>`; }
+  else pic = `<div class="ph">キーオーダー</div>`;
+  return `<div class="card k-${d.kind} ${cls}">
+    <div class="top"><span class="cost mincho">${cost}</span><span class="nm mincho">${esc(d.name)}</span></div>
+    <div class="pic">${pic}${tags ? `<span class="tag">${esc(tags)}</span>` : ""}</div>
+    <div class="tx">${esc(textOf(defId))}</div></div>`;
+}
+const costText = (side: number, i: number) => {
+  const c = g.players[side].hand[i];
+  const d = CARDS[c.defId];
+  return d.cost === "null" ? "" : d.cost === "x" ? "X" : String(effCost(g, side as Side, c));
+};
+
+function renderMulligan() {
+  const m = $("mull");
+  if (g.phase !== 1 || isCpu(g.active)) { m.hidden = true; return; }
+  const p = g.players[g.active];
+  const cards = p.hand.slice(0, 5).map((c, i) => {
+    const out = (mullMask >> i) & 1;
+    const d = CARDS[c.defId];
+    const cost = d.cost === "null" ? "" : d.cost === "x" ? "X" : String(d.cost);
+    return `<button class="mc${out ? " out" : ""}" data-m="${i}">${faceHtml(c.defId, c.owner, cost)}
+      <svg class="x" viewBox="0 0 100 100"><path d="M10 10L90 90M90 10L10 90" stroke="#e0303a" stroke-width="12" stroke-linecap="round"/></svg>
+      <span class="lab">${out ? "置き換え" : ""}</span></button>`;
+  }).join("");
+  m.innerHTML = `<h3 class="mincho">${SIDE_NAME[g.active]}:置き換えるカードを選ぶ</h3><div class="row">${cards}</div>
+    <button class="btnx" id="mullOk">確定</button>`;
+  m.hidden = false;
+}
+
 function render() {
   fit();
+  renderMulligan();
   const me = g.active, op = (me ^ 1) as Side;
   const acts = legalActions(g);
   const cand = selActs(acts);
@@ -225,12 +293,15 @@ function render() {
   $("meAp").innerHTML = `<b>${pm.ap}</b><small>/${pm.apMax}</small>`;
   $("meCounts").innerHTML = `<span>手札 <b>${pm.hand.length}</b>/${handLimit(g, me)}</span><span>山札 ${pm.deck.length}</span>`;
   $("turnInfo").textContent = `ターン${g.turn}・ラウンド${g.round}`;
-  $("hand").innerHTML = pm.hand.map((_, i) => cardHtml(i, pm.hand.length, playable.has(i))).join("");
+  $("hand").innerHTML = g.phase === 1 ? "" : pm.hand.map((_, i) => cardHtml(i, pm.hand.length, playable.has(i))).join("");
+  $("preview").innerHTML = sel !== null && sel >= 0 && pm.hand[sel] ? faceHtml(pm.hand[sel].defId, pm.hand[sel].owner, costText(me, sel)) : "";
   ($("end") as HTMLButtonElement).disabled = g.winner !== -1 || !!g.pending;
   // メッセージ
   let msg = "";
   if (g.winner !== -1) msg = g.winner === 2 ? "引き分け" : `${SIDE_NAME[g.winner]} の勝ち`;
-  else if (sel !== null && targets.size) msg = "対象を選んでください";
+  else if (g.phase === 1) msg = "マリガン";
+  else if (sel !== null && targets.size) msg = "対象へドラッグするか、対象を押してください";
+  else if (sel !== null && sel >= 0) msg = "上へドラッグするか、もう一度押すと使います";
   else msg = `${SIDE_NAME[me]} の番`;
   $("msg").textContent = msg;
   $("cancel").hidden = sel === null;
@@ -263,7 +334,6 @@ function selectThen() {
   const labels = choiceLabelsOfSel();
   const chs = new Set(cand.map(aChoice));
   if (labels && chs.size > 1 && selChoice === null) return render(); // 選択肢を出す
-  if (cand.every((a) => aTarget(a) < 0)) return act(cand[0]); // 対象なし:そのまま使う
   render();
 }
 
@@ -280,11 +350,18 @@ document.addEventListener("click", (e) => {
   if (id === "end") return act(legalActions(g).find((a) => aKind(a) === AK.EndTurn)!);
   if (id === "cancel" || id === "cancel2") { sel = null; selChoice = null; return render(); }
   if (id === "logBtn") { $("log").hidden = !$("log").hidden; return; }
+  if (el.dataset.m !== undefined) { mullMask ^= 1 << Number(el.dataset.m); return renderMulligan(); }
+  if (id === "mullOk") return act(pack(AK.Mulligan, mullMask));
   if (el.dataset.a) return act(Number(el.dataset.a));
   if (el.dataset.c) { selChoice = Number(el.dataset.c); return selectThen(); }
   if (el.dataset.i !== undefined) {
     const i = Number(el.dataset.i);
-    if (sel === i) { sel = null; selChoice = null; return render(); }
+    if (dragMoved) return;
+    if (sel === i) {
+      const cand = selActs(legalActions(g));
+      if (cand.length && cand.every((a) => aTarget(a) < 0) && (selChoice !== null || new Set(cand.map(aChoice)).size === 1)) return act(cand[0]);
+      sel = null; selChoice = null; return render();
+    }
     if (el.classList.contains("no")) { sel = null; selChoice = null; $("msg").textContent = "このカードは今は使えません"; return; }
     sel = i; selChoice = null; pops = [];
     return selectThen();
@@ -293,6 +370,8 @@ document.addEventListener("click", (e) => {
     const u = Number(el.dataset.b);
     if (sel === -1 - u) { sel = null; return render(); }
     sel = -1 - u; selChoice = null; pops = [];
+    const cand = selActs(legalActions(g));
+    if (cand.length && cand.every((a) => aTarget(a) < 0)) return act(cand[0]);
     return selectThen();
   }
   if (el.dataset.u !== undefined && el.classList.contains("tgt")) {
@@ -300,6 +379,70 @@ document.addEventListener("click", (e) => {
     const a = selActs(legalActions(g)).find((x) => aTarget(x) === u);
     if (a !== undefined) act(a);
   }
+});
+
+// ---------- ドラッグで出す(実機の操作感) ----------
+let drag: { i: number; x0: number; y0: number } | null = null;
+let dragMoved = false;
+function ghostAt(x: number, y: number) {
+  const gh = $("ghost");
+  const sc = view.s * 1.05;
+  gh.style.transform = view.rot
+    ? `translate(${x + 165 * sc}px,${y - 113 * sc}px) rotate(90deg) scale(${sc})`
+    : `translate(${x - 113 * sc}px,${y - 165 * sc}px) scale(${sc})`;
+}
+function unitAt(x: number, y: number): HTMLElement | null {
+  const gh = $("ghost");
+  const was = gh.hidden;
+  gh.hidden = true;
+  const el = document.elementFromPoint(x, y) as HTMLElement | null;
+  gh.hidden = was;
+  return el?.closest(".unit") as HTMLElement | null;
+}
+document.addEventListener("pointerdown", (e) => {
+  const el = (e.target as HTMLElement).closest(".card[data-i]") as HTMLElement | null;
+  dragMoved = false;
+  if (!el || el.classList.contains("no") || !g || isCpu(g.active)) return;
+  drag = { i: Number(el.dataset.i), x0: e.clientX, y0: e.clientY };
+});
+document.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  if (!dragMoved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 14) return;
+  if (!dragMoved) {
+    dragMoved = true;
+    sel = drag.i; selChoice = null; pops = [];
+    render();
+    const side = g.active, c = g.players[side].hand[drag.i];
+    $("ghost").innerHTML = faceHtml(c.defId, c.owner, costText(side, drag.i));
+    $("ghost").hidden = false;
+  }
+  ghostAt(e.clientX, e.clientY);
+  for (const u of document.querySelectorAll(".unit.hover")) u.classList.remove("hover");
+  const u = unitAt(e.clientX, e.clientY);
+  if (u?.classList.contains("tgt")) u.classList.add("hover");
+});
+document.addEventListener("pointerup", (e) => {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  if (!dragMoved) return;
+  $("ghost").hidden = true;
+  const cand = selActs(legalActions(g));
+  const u = unitAt(e.clientX, e.clientY);
+  const overHand = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest("#hand");
+  const chs = new Set(cand.map(aChoice));
+  if (u && u.classList.contains("tgt")) {
+    const t = Number(u.dataset.u);
+    const as = cand.filter((a) => aTarget(a) === t);
+    if (as.length === 1) return act(as[0]);
+    return render(); // 選択肢があるカードは選んでから
+  }
+  if (!overHand && cand.length && cand.every((a) => aTarget(a) < 0)) {
+    if (chs.size === 1) return act(cand[0]);
+    return render(); // 選択肢を出す
+  }
+  void d;
+  render();
 });
 
 function teamLabel(t: Team) { return t.chars.join("・"); }

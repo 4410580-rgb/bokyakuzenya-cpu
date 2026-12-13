@@ -1,7 +1,7 @@
 // Phase 2:自分のターン終了までのビームサーチ(Neon E0 3往復目 [Q3])
 // 見えない情報(山札の順番・乱数)を知らないよう、探索用の写しでは山札を混ぜ直し、乱数を CPU 自身の種に替える
 import {
-  cloneGame, legalActions, step, aKind, AK, CARDS, type GameState, type Action, type Side,
+  cloneGame, legalActions, step, aKind, AK, CARDS, pack, type GameState, type Action, type Side,
 } from "../engine/index.ts";
 import { nextU32 } from "../engine/rng.ts";
 import { evaluate, DEFAULT_WEIGHTS, type EvalWeights } from "./eval.ts";
@@ -116,6 +116,12 @@ export function chooseTurnBeam(root: GameState, opts: BeamOpts = {}): BeamResult
 
 /** 今打つ1手(先頭)。乱数・ドローで盤面が変わるので毎手探し直す */
 export function beamMove(g: GameState, opts: BeamOpts = {}): Action {
+  if (g.phase === 1) {
+    // マリガン:行動力消費4以上のカードを戻す(仮の決め方)
+    let m = 0;
+    g.players[g.active].hand.slice(0, 5).forEach((c, i) => { const d = CARDS[c.defId]; if (typeof d.cost === "number" && d.cost >= 4) m |= 1 << i; });
+    return pack(AK.Mulligan, m);
+  }
   if (g.pending) {
     // 選択:それぞれ選んだ後を評価して一番良いもの
     const me = g.active as Side;

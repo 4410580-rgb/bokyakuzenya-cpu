@@ -89,16 +89,21 @@ export function barrierCap(deathMatch: number): number {
   return Math.max(0, 3 - deathMatch);
 }
 
-/** 貫通の対象:後ろの最初の生存者(仮決め。直後の slot だけかはミューズ確認) */
+/** 貫通の対象:後ろで生きている最初のキャラ。死んでいるキャラは飛ばす(ユーザー確認) */
 export const PIERCE_SKIPS_DEAD = true;
 
 /** 多段で固定の単体対象が途中で倒れたら残りは打ち切り(仮決め) */
 export const MULTIHIT_STOP_ON_DEATH = true;
 
-/** 麻痺・纏着・昏睡の付与はバリアで止まる(仮決め)。毒は止まらない(ユーザー確認) */
-export const BARRIER_BLOCKS_STATUS = true;
+/** バリアで止まるのはダメージだけ。麻痺・纏着・昏睡・毒などの付与は止まらない(ユーザー確認 2026-12-14) */
+export const BARRIER_BLOCKS_STATUS = false;
 
 /** 「スキル」の範囲:キャラのスキル3枚+派生カード(「攻撃」として扱うものも含む。仮決め) */
 export function isSkillCard(kind: string): boolean {
   return kind === "skill";
 }
+
+/** 戦闘開始時の狂気(動画 2026-12-14:先攻の1ターン目に全員20。ユーザー確認待ち) */
+export const START_MADNESS = 20;
+/** 自分のターン終了時に、自分の覚醒体全員が獲得する狂気(ユーザー 2026-12-14。相手側にも入るかは確認待ち) */
+export const TURN_END_MADNESS = 10;

@@ -81,7 +81,7 @@ function setCostZero(c: CardInst | null) {
   const d = CARDS[c.defId];
   if (typeof d.cost === "number") c.costMod = -d.cost;
 }
-card({ key: "環行・ラモンナ/2①", name: "環行・ラモンナ2①", kind: "skill", cost: 2, target: "none",
+card({ key: "環行・ラモンナ/2①", name: "現実模倣", kind: "skill", cost: 2, target: "none",
   play(ctx) {
     const g = ctx.g;
     const pool: number[] = [];
@@ -90,7 +90,7 @@ card({ key: "環行・ラモンナ/2①", name: "環行・ラモンナ2①", kin
     for (let i = 0; i < 3 && pool.length; i++) opts.push(pool.splice(rand(g, pool.length), 1)[0]);
     if (opts.length) g.pending = { kind: "pickAddToHand", side: ctx.side, sourceUnit: ctx.self, options: opts, costZero: true };
   } });
-card({ key: "環行・ラモンナ/2②", name: "環行・ラモンナ2②", kind: "skill", asAttack: true, cost: 2, target: "enemy",
+card({ key: "環行・ラモンナ/2②", name: "環行軌跡", kind: "skill", asAttack: true, cost: 2, target: "enemy",
   play(ctx, a) { hit(ctx, a.target, 10, atkOpts(ctx)); applyStatus(ctx.g, ctx.self, S.Barrier, 1); } });
 card({ key: "環行・ラモンナ/3", name: "環行・ラモンナ3", kind: "skill", cost: 3, target: "none",
   play(ctx) {

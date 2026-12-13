@@ -68,7 +68,7 @@ function shuffle<T>(g: GameState, a: T[]) {
 
 export function newGame(teams: [Team, Team], seed: number, firstSide?: Side): GameState {
   const g: GameState = {
-    turn: 0, round: 0, active: 0, firstSide: 0, winner: -1, seq: 0, rng: seed >>> 0 || 1,
+    turn: 0, round: 0, active: 0, firstSide: 0, winner: -1, phase: 1, seq: 0, rng: seed >>> 0 || 1,
     charIds: new Int16Array(8), u: new Int16Array(8 * U.STRIDE), st: new Int16Array(8 * S.NUM),
     players: [newPlayer(), newPlayer()], delayed: [], pending: null,
   };
@@ -80,7 +80,7 @@ export function newGame(teams: [Team, Team], seed: number, firstSide?: Side): Ga
       const u = side * 4 + slot;
       g.charIds[u] = CHAR_INDEX.get(key)!;
       su(g, u, U.Alive, 1); su(g, u, U.Hp, ch.hp); su(g, u, U.MaxHp, ch.hp); su(g, u, U.InitMaxHp, ch.hp);
-      su(g, u, U.CurTurnHp, ch.hp); su(g, u, U.PrevTurnHp, ch.hp);
+      su(g, u, U.CurTurnHp, ch.hp); su(g, u, U.PrevTurnHp, ch.hp); su(g, u, U.Madness, F.START_MADNESS);
     });
     const p = g.players[side];
     for (let slot = 0; slot < 4; slot++) p.deck.push(...baseCardsOf(g, side * 4 + slot));
@@ -90,11 +90,27 @@ export function newGame(teams: [Team, Team], seed: number, firstSide?: Side): Ga
     draw(g, side, 5);
   }
   g.firstSide = firstSide ?? (rand(g, 2) as Side);
-  const second = enemySide(g.firstSide);
-  gainCard(g, second, cardId("後の先"), -1);
+  g.active = g.firstSide; // マリガン:先攻から
+  g.phase = 1;
+  return g;
+}
+
+/** マリガン:手札の最初の5枚のうち mask のカードを山札のランダムな位置に戻し、同じ枚数を引き直す */
+function doMulligan(g: GameState, mask: number) {
+  const side = g.active;
+  const p = g.players[side];
+  const back: CardInst[] = [];
+  const keep: CardInst[] = [];
+  p.hand.forEach((c, i) => ((i < 5 && mask & (1 << i)) ? back : keep).push(c));
+  p.hand = keep;
+  for (const c of back) p.deck.splice(rand(g, p.deck.length + 1), 0, c);
+  draw(g, side, back.length);
+  if (side === g.firstSide) { g.active = enemySide(side); return; }
+  // 両方済んだ:後攻に「後の先」、先攻の1ターン目へ
+  gainCard(g, side, cardId("後の先"), -1);
+  g.phase = 0;
   g.active = g.firstSide;
   startTurn(g);
-  return g;
 }
 
 function cloneCards(a: CardInst[]): CardInst[] {
@@ -327,8 +343,8 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   // バリア:アクティブダメージを相殺
   if (active && gs(g, t, S.Barrier) > 0) {
     ss(g, t, S.Barrier, gs(g, t, S.Barrier) - 1);
-    if (kind === DK.Poison || kind === DK.ParalyzePoison) applyStatus(g, t, S.Poison, b); // 毒の付与は止まらない
-    if (!F.BARRIER_BLOCKS_STATUS) applySideStatus(ctx, t, kind, b, applyComa);
+    if (!F.BARRIER_BLOCKS_STATUS) applySideStatus(ctx, t, kind, b, applyComa); // 付与は止まらない(ユーザー確認)
+    else if (kind === DK.Poison || kind === DK.ParalyzePoison) applyStatus(g, t, S.Poison, b);
     return;
   }
 
@@ -345,7 +361,7 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   r.hpLost += lost;
   const overkill = rest - lost;
 
-  // 倒れたら先に死亡処理(倒れた覚醒体には状態・狂気・反撃を起こさない。仮決め)
+  // 倒れたら先に死亡処理(倒れた一撃では反撃しない:ユーザー確認。状態・狂気も起こさない)
   if (gu(g, t, U.Hp) <= 0 && tryDie(ctx, t, s)) {
     r.kills++;
     r.overkill += overkill;
@@ -707,6 +723,7 @@ export const enum AK {
   Burst = 1,
   EndTurn = 2,
   Pending = 3,
+  Mulligan = 4, // index = 戻すカードのビット(最初の5枚)
 }
 export type Action = number;
 const NO_T = 15;
@@ -724,6 +741,11 @@ function specOf(spec: TargetSpec | ((c: number) => TargetSpec), choice: number):
 export function legalActions(g: GameState): Action[] {
   const out: Action[] = [];
   if (g.winner !== -1) return out;
+  if (g.phase === 1) {
+    const n = Math.min(5, g.players[g.active].hand.length);
+    for (let m = 0; m < 1 << n; m++) out.push(pack(AK.Mulligan, m));
+    return out;
+  }
   if (g.pending) {
     for (let i = 0; i < g.pending.options.length; i++) out.push(pack(AK.Pending, i));
     return out;
@@ -758,6 +780,7 @@ export function legalActions(g: GameState): Action[] {
 export function step(g: GameState, a: Action) {
   if (g.winner !== -1) return;
   const k = aKind(a);
+  if (k === AK.Mulligan) return doMulligan(g, aIndex(a));
   if (k === AK.Pending) return resolvePending(g, aIndex(a));
   if (k === AK.EndTurn) return endTurn(g);
   if (k === AK.Burst) return doBurst(g, aIndex(a), { target: aTarget(a), choice: aChoice(a) });
@@ -926,6 +949,7 @@ function endTurn(g: GameState) {
     if (bl > 0 && alive(g, u)) { ss(g, u, S.Bleed, 0); tickDamage(ctx, u, bl); }
     if (g.winner !== -1) return;
   }
+  for (const u of mine) if (alive(g, u)) gainMadness(g, u, F.TURN_END_MADNESS);
   for (const u of mine) {
     if (gs(g, u, S.FullParalyze) > 0 && gs(g, u, S.Paralyze) === 0) ss(g, u, S.FullParalyze, 0);
     for (const s of EXPIRE_AT_END) ss(g, u, s as S, 0);

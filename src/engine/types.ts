@@ -144,6 +144,7 @@ export interface GameState {
   active: Side;
   firstSide: Side;
   winner: -1 | 0 | 1 | 2; // 2 = 引き分け(安全弁)
+  phase: 0 | 1; // 1 = マリガン中(active の側が選ぶ)
   seq: number;
   rng: number;
   charIds: Int16Array; // 8

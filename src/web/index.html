@@ -79,6 +79,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .st{min-width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:17px;font-weight:700;position:relative;padding:0 4px}
 .st.b{background:#1d3b5c;color:#cfe6ff}.st.d{background:#5c1d27;color:#ffd5da}.st.o{background:#3b3320;color:#ffe9b0}
 .st sub{position:absolute;right:-6px;bottom:-8px;font-size:17px;color:#fff;text-shadow:0 0 3px #000}
+.unit.hover .sq{transform:scale(1.06);outline-color:#fff!important}
 .unit.tgt .sq{outline:6px solid #ff8fa3;outline-offset:6px;cursor:pointer;animation:pulse 1s infinite alternate}
 @keyframes pulse{to{outline-color:#ffd1da}}
 .burstBtn{position:absolute;top:-62px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:6px 16px;border:2px solid #ffde6a;background:#3a2a08e6;color:#ffde6a;font-size:22px;font-weight:700;border-radius:24px}
@@ -101,7 +102,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 #meCounts b{color:var(--gold);font-size:30px}
 #turnInfo{position:absolute;right:110px;bottom:10px;font-size:24px;color:var(--dim);z-index:3}
 #hand{position:absolute;left:470px;right:470px;bottom:-70px;height:330px;z-index:4}
-.card{position:absolute;bottom:0;width:226px;height:330px;border:3px solid #d8d0c4;border-radius:8px;background:#1b1a1c;box-shadow:0 0 18px #7fd6d066;transform-origin:50% 120%;transition:transform .15s,bottom .15s;display:flex;flex-direction:column;overflow:hidden;text-align:left}
+.card{touch-action:none;user-select:none;-webkit-user-select:none;position:absolute;bottom:0;width:226px;height:330px;border:3px solid #d8d0c4;border-radius:8px;background:#1b1a1c;box-shadow:0 0 18px #7fd6d066;transform-origin:50% 120%;transition:transform .15s,bottom .15s;display:flex;flex-direction:column;overflow:hidden;text-align:left}
 .card.no{box-shadow:none;filter:brightness(.6)}
 .card.sel{bottom:110px;box-shadow:0 0 28px #ffde6a;z-index:20}
 .card .top{height:56px;display:flex;align-items:center;gap:8px;padding:0 10px;background:#0e0d0f}
@@ -147,6 +148,39 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 <ul id="log"></ul>
 <div id="msg"></div>
 <button class="btnx" id="cancel" hidden>やめる</button>
+
+<style>
+#preview{position:absolute;left:150px;top:60px;width:330px;z-index:25;pointer-events:none}
+#preview .card{position:relative;left:0;bottom:0;transform:none;width:330px;height:480px}
+#preview .card .nm{font-size:32px}#preview .card .tx{height:150px;font-size:24px}#preview .card .cost{font-size:56px}
+#ghost{position:fixed;left:0;top:0;width:226px;height:330px;pointer-events:none;z-index:100;transform-origin:0 0}
+#ghost .card{position:absolute;left:0;bottom:auto;top:0;transform:none;box-shadow:0 0 40px #ffde6a}
+#banner{position:absolute;left:50%;top:150px;transform:translateX(-50%);text-align:center;z-index:24;pointer-events:none;opacity:0;transition:opacity .25s}
+#banner.on{opacity:1}
+#banner b{display:block;font-size:40px;text-shadow:0 2px 6px #000}
+#banner span{display:block;font-size:26px;color:#e8dccb;text-shadow:0 2px 6px #000;margin-top:4px}
+#random{position:absolute;right:560px;top:420px;border:4px solid #ffde6a;padding:18px 34px;font-size:64px;font-style:italic;font-weight:900;color:#ffe27a;text-shadow:0 0 18px #ffbf3a;z-index:24;opacity:0;transition:opacity .2s;pointer-events:none;letter-spacing:.04em}
+#random.on{opacity:1}
+#turnBanner{position:absolute;inset:0;display:grid;place-items:center;z-index:26;pointer-events:none;opacity:0;transition:opacity .3s}
+#turnBanner.on{opacity:1}
+#turnBanner div{padding:24px 120px;background:linear-gradient(90deg,#0000,#0b1416e6,#0000);font-size:72px;letter-spacing:.06em;color:#cfeeea;text-shadow:0 0 20px #7fd6d0}
+.pop.md{color:#ffde6a}
+#mull{position:absolute;inset:0;background:#0a0d10f2;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px}
+#mull[hidden]{display:none}
+#mull h3{margin:0;font-size:38px}
+#mull .row{display:flex;gap:36px}
+#mull .mc{position:relative;display:flex;flex-direction:column;align-items:center;gap:12px}
+#mull .card{position:relative;left:0;bottom:0;transform:none;width:260px;height:380px}
+#mull .x{position:absolute;inset:60px 30px 120px;display:none}
+#mull .mc.out .x{display:block}
+#mull .mc.out .card{filter:brightness(.55)}
+#mull .lab{font-size:28px;color:var(--dim);height:36px}
+</style>
+<div id="preview"></div>
+<div id="banner"></div>
+<div id="random">RANDOM</div>
+<div id="turnBanner"></div>
+<div id="mull" hidden></div>
 <div class="overlay" id="pick" hidden></div>
 <div class="overlay" id="menu" hidden>
   <div class="menu">
@@ -162,6 +196,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 </div>
 
 </div></div>
+<div id="ghost" hidden></div>
 <script>/*BUNDLE*/</script>
 </body>
 </html>
