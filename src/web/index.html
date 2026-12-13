@@ -79,7 +79,8 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 @keyframes ring{to{box-shadow:0 0 24px var(--gold),inset 0 0 18px #f2d24b66;border-color:#fff2a0}}
 .unit.hov .fig{transform:scale(1.08)}
 .unit.hov::after{border:9px solid #fff;box-shadow:0 0 34px #fff,0 0 20px var(--gold) inset;animation:none}
-.pop{position:absolute;left:50%;top:60px;transform:translateX(-50%);font-size:48px;font-weight:900;pointer-events:none;animation:up 1.3s forwards;text-shadow:0 2px 5px #000;white-space:nowrap;z-index:5}
+.pop{position:absolute;left:50%;top:calc(60px - var(--k,0) * 54px);transform:translateX(-50%);font-size:48px;font-weight:900;pointer-events:none;animation:up 1.3s forwards;text-shadow:0 2px 5px #000;white-space:nowrap;z-index:5}
+.pop.draw{color:#e8f4ff;font-size:40px;text-shadow:0 0 12px #6fb8ff,0 2px 5px #000}
 .pop.dmg{color:var(--red)}.pop.heal{color:var(--grn)}.pop.sh{color:var(--blue)}.pop.md{color:var(--gold)}.pop.ko{color:#fff}
 @keyframes up{from{opacity:1}70%{opacity:1}to{opacity:0;transform:translate(-50%,-60px)}}
 </style>
@@ -103,6 +104,11 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .card.no{box-shadow:none;border-color:#6a6862;filter:brightness(.6)}
 .card.sel{top:-30px;box-shadow:0 0 30px #7fe3da;border-color:#e9fffc;z-index:9}
 .card.drag{opacity:.25}
+.card.lock{border-color:#ff8fb0;box-shadow:none}
+.card.no.lock{filter:none}
+.card.lock::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#ff6f9a2e,#ff6f9a2e),repeating-linear-gradient(32deg,#0000 0 26px,#ff9fbecc 26px 34px,#0000 34px 60px),repeating-linear-gradient(-32deg,#0000 0 26px,#ff9fbecc 26px 34px,#0000 34px 60px)}
+.card.new{animation:deal .45s ease-out}
+@keyframes deal{from{translate:0 280px;opacity:0}}
 .card .top{height:62px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#101213;flex:none}
 .card .cost{font-size:46px;line-height:1;font-weight:800}
 .card .nm{font-size:28px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -111,6 +117,11 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .card .tag{position:absolute;right:6px;top:6px;font-size:20px;background:#000b;padding:0 6px;border-radius:4px}
 .card .tx{flex:1;padding:6px 12px;font-size:22px;line-height:1.3;background:#101213}
 #float{position:absolute;z-index:30;pointer-events:none}
+#tip{position:absolute;z-index:46;width:460px;max-height:700px;overflow:hidden;background:#0d1416f2;border:2px solid #5a6462;border-radius:8px;padding:14px 18px;pointer-events:none;font-size:24px;line-height:1.45}
+#tip h4{margin:0 0 8px;font-size:24px;color:var(--dim)}
+#tip p{margin:0 0 10px}
+#tip b{display:block;font-size:26px}
+#tip b.b{color:#8fe3b0}#tip b.d{color:#ff9aa8}
 #float .card{position:relative;top:0;box-shadow:0 0 34px #7fe3da}
 #float.big .card{width:340px;height:520px;box-shadow:0 0 40px #7fe3da}
 #float.big .card .top{height:84px}#float.big .card .nm{font-size:36px}#float.big .card .cost{font-size:62px}
@@ -128,6 +139,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 <div id="turnInfo"></div>
 <div id="hand"></div>
 <div id="float" hidden></div>
+<div id="tip" hidden></div>
 
 <style>
 .ov{position:absolute;inset:0;background:#000c;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px}
@@ -145,6 +157,21 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .menu .bt{display:flex;gap:20px;flex-wrap:wrap;justify-content:center}
 .menu p{margin:0;font-size:24px;color:var(--dim)}
 #mull .row{display:flex;gap:30px}
+/* 山札から選ぶ等のモーダル(実機と同じ配置:題・3枚・確認・カードを隠す) */
+#pick.pk{display:block;background:#0b1113f0}
+#pick.pk h3{position:absolute;left:0;right:0;top:62px;text-align:center;font-size:40px}
+#pick.pk .pkrow{position:absolute;left:0;right:0;top:170px;display:flex;justify-content:center;gap:66px}
+#pick.pk .card{position:relative;top:0;width:300px;height:460px;transform:none;box-shadow:none;border-color:#8d877c}
+#pick.pk .card .top{height:72px}#pick.pk .card .nm{font-size:32px}#pick.pk .card .cost{font-size:52px}
+#pick.pk .card .pic{height:170px}#pick.pk .card .tx{font-size:26px}
+#pick.pk .card.on{border-color:#ffe08a;box-shadow:0 0 30px #ffd76a}
+#pickOk{position:absolute;left:793px;top:975px;width:290px;height:74px;padding:0;font-size:34px;border-radius:8px;background:#28506a;border-color:#7fb4d8}
+#pickOk:disabled{background:#1a1f20;border-color:#4a5250;opacity:1;color:#77807e}
+#pickHide{position:absolute;left:1620px;top:860px;width:200px;text-align:center;font-size:26px}
+#pickHide i{display:block;margin:6px auto 0;width:90px;height:44px;border:2px solid #9c958a;border-radius:50%/60%;background:radial-gradient(circle,#e8e1d6 0 9px,#33403f 10px 16px,#0000 17px)}
+#pick.pk.hid{background:transparent;pointer-events:none}
+#pick.pk.hid > :not(#pickHide){visibility:hidden}
+#pick.pk.hid #pickHide{pointer-events:auto}
 #mull .card{position:relative;transform:none}
 #mull .card.out{filter:brightness(.4);border-color:var(--red)}
 #mullTx{width:1300px;text-align:center;font-size:28px;color:var(--dim);min-height:2.6em}

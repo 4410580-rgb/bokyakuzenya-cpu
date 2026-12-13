@@ -7,10 +7,10 @@
 //  離さずにタップ → 選んだまま。対象の輪をタップで使う/対象なしはもう一度タップ/対象ありはもう一度タップでやめる/空いている所のタップでやめる
 //  「解放」が光っているキャラをタップ → 狂気解放を選ぶ(対象なしはもう一度タップ)
 import {
-  newGame, legalActions, step, cloneGame, gu, gs, alive, effCost, handLimit, U, CARDS, CHAR_LIST,
+  S, newGame, legalActions, step, cloneGame, gu, gs, alive, effCost, handLimit, U, CARDS, CHAR_LIST,
   aKind, aIndex, aTarget, aChoice, AK, pack, type GameState, type Action, type Team, type Side,
 } from "../engine/index.ts";
-import { STATUS, Kind } from "../engine/rules/statusTable.ts";
+import { STATUS, Kind, Expire } from "../engine/rules/statusTable.ts";
 import { PROTO_TEAMS, randomTeam } from "../verify/teams.ts";
 import { CARD_TEXT, BURST_TEXT, STATUS_LABEL } from "./texts.ts";
 import { attrIcon, fateArt, ATTR } from "./art.ts";
@@ -34,6 +34,10 @@ let selChoice: number | null = null;
 let dropTarget = -1; // 選択肢つきカードを対象に使う時の対象(選択のモーダルの後で使う)
 let choiceOpen = false; // 選択肢つきカードの選択のモーダルを出しているか(使う時だけ開く)
 let peek: number | null = null; // 使えないカード・相手の番に押して読んでいる手札
+let pickSel: number | null = null; // 山札から選ぶ等のモーダルで選んでいる手(確認で決める)
+let pickHidden = false; // モーダルの「カードを隠す」で盤面を見ている
+let tipShown = false, tipTimer = 0; // 長押しの状態説明
+let fresh = new Set<number>(); // 今の行動で手札に入ったカードの uid(入ってくる動き)
 let pops: { u: number; text: string; cls: string }[] = [];
 let played: { name: string; text: string; c: string }[] = [];
 let note = "", noteUntil = 0, holdUntil = 0; // インフォバー(上)に一時的に出す物。hold 中は CPU を待たせる
@@ -52,7 +56,54 @@ const charOf = (u: number) => CHAR_LIST[g.charIds[u]];
 const unitName = (u: number) => `${SIDE[u >> 2]}・${charOf(u).name}`;
 const textOf = (defId: number) => CARD_TEXT[CARDS[defId].key] ?? CARDS[defId].text ?? "";
 const burstText = (u: number) => { const ch = charOf(u); return BURST_TEXT[ch.key] ?? ch.burst?.text ?? ""; };
-const colorOf = (defId: number, owner: number) => CARDS[defId].kind === "fate" ? "#6a4f9a" : owner >= 0 ? ATTR[charOf(owner).attr] ?? "#777" : "#7a6634";
+/** カードの持ち主の名前(手札の外のカードは key の「キャラ名/」から) */
+function ownerName(defId: number, owner: number): string | null {
+  const d = CARDS[defId];
+  if (d.kind === "fate") return null;
+  if (owner >= 0) return charOf(owner).name;
+  const k = d.key.split("/");
+  return k.length > 1 ? k[0] : null;
+}
+function colorOf(defId: number, owner: number): string {
+  if (CARDS[defId].kind === "fate") return "#6a4f9a";
+  const nm = ownerName(defId, owner);
+  const ch = nm ? CHAR_LIST.find((c) => c && (c.key === nm || c.name === nm)) : undefined;
+  return ch ? ATTR[ch.attr] ?? "#777" : "#7a6634";
+}
+/** 持ち主が昏睡などで行動できない(カードに鎖) */
+const locked = (owner: number) => owner >= 0 && alive(g, owner) && (gs(g, owner, S.Coma) > 0 || gs(g, owner, S.BlissfulSleep) > 0);
+
+// ---------- 状態説明(カードを長押しした時。ゲームの説明文が分かっている物はそれ、他は状態の表から) ----------
+const GLOSS: Record<string, string> = {
+  復活: "覚醒体を死亡状態から復帰させ、そのすべてのカードを山札に戻す。",
+  昏睡: "ターン終了まで行動できなくなる。昏睡ダメージを受けると対象は耐性を獲得する。耐性を持つ状態で再び昏睡ダメージを受けた場合、昏睡効果を無効化し、そのダメージを2倍にする。この状態は解除不可。",
+  貫通: "後ろで生きている最初の覚醒体にも同じ効果を与える。",
+};
+function glossary(text: string): { k: string; v: string; cls: string }[] {
+  const out: { k: string; v: string; cls: string }[] = [];
+  const seen = new Set<string>();
+  const add = (k: string, v: string, cls: string) => { if (!seen.has(k)) { seen.add(k); out.push({ k, v, cls }); } };
+  for (const k of Object.keys(GLOSS)) if (text.includes(k)) add(k, GLOSS[k], k === "昏睡" ? "d" : "b");
+  STATUS_LABEL.forEach((lab, s) => {
+    if (!lab || /^ロータン/.test(lab) || seen.has(lab)) return;
+    if (lab.length < 2 ? !new RegExp(`${lab}[+＋]`).test(text) : !text.includes(lab)) return;
+    const m = STATUS[s];
+    if (!m) return;
+    const kind = m.kind === Kind.Buff ? "バフ" : m.kind === Kind.Debuff ? "デバフ" : "状態";
+    const ex = m.expire === Expire.OwnTurnEnd ? "付けられた側のターン終了時に消える" : m.expire === Expire.OwnTurnStart ? "付けられた側の次のターン開始時に消える" : "時間では消えない";
+    add(lab, `${kind}。${m.removable ? "解除できる" : "解除不可"}。${ex}${m.max > 1 ? `。最大${m.max}` : ""}。`, m.kind === Kind.Debuff ? "d" : "b");
+  });
+  return out;
+}
+function showTip(text: string, x: number, y: number) {
+  const items = glossary(text);
+  const t = $("tip");
+  if (!items.length) { t.hidden = true; return; }
+  t.innerHTML = `<h4>状態説明</h4>` + items.map((i) => `<p><b class="${i.cls}">${esc(i.k)}</b>${esc(i.v)}</p>`).join("");
+  t.style.left = `${Math.min(x, 1920 - 470)}px`; t.style.top = `${y}px`;
+  t.hidden = false;
+}
+const hideTip = () => { $("tip").hidden = true; };
 
 function cpuTick() {
   clearTimeout(cpuTimer);
@@ -137,7 +188,10 @@ function act(a: Action) {
   }
   const before: number[] = [];
   for (let u = 0; u < 8; u++) before.push(gu(g, u, U.Hp), gu(g, u, U.Shield), gu(g, u, U.Alive), gu(g, u, U.Madness));
-  const phaseBefore = g.phase, turnBefore = g.turn;
+  const phaseBefore = g.phase, turnBefore = g.turn, activeBefore = g.active;
+  const deckBefore = g.players[g.active].deck.length;
+  const actorU = k === AK.Burst ? aIndex(a) : k === AK.PlayCard ? g.players[g.active].hand[aIndex(a)].owner : k === AK.Pending ? g.pending?.sourceUnit ?? -1 : -1;
+  const uidsBefore = new Set(g.players[viewSide].hand.map((c) => c.uid));
   history.push(cloneGame(g));
   if (history.length > 300) history.shift();
   step(g, a);
@@ -155,6 +209,11 @@ function act(a: Action) {
     if (parts.length) ch.push(`${unitName(u)} ${parts.join(" ")}`);
   }
   log.unshift(line + (ch.length ? `:${ch.join("、")}` : ""));
+  // 効果で引いた枚数(ターンの始めのドローは除く)を使ったキャラの上に「+N ドロー」
+  const drawn = g.turn === turnBefore && g.active === activeBefore ? deckBefore - g.players[activeBefore].deck.length : 0;
+  if (drawn > 0 && actorU >= 0) pops.push({ u: actorU, text: `+${drawn} ドロー`, cls: "draw" });
+  fresh = new Set(g.players[viewSide].hand.filter((c) => !uidsBefore.has(c.uid)).map((c) => c.uid));
+  pickSel = null; pickHidden = false;
   if (g.turn !== turnBefore) {
     played = [];
     log.unshift(`── ターン${g.turn}(${SIDE[g.active]} の番)`);
@@ -174,7 +233,7 @@ function act(a: Action) {
     else flipTimer = setTimeout(() => { viewSide = wantSide(); pops = []; render(); }, 800) as unknown as number;
   }
   render();
-  pops = []; // ダメージ表示は1回だけ(他の再描画で出し直さない)
+  pops = []; fresh = new Set(); // ダメージ表示・手札に入る動きは1回だけ(他の再描画で出し直さない)
 }
 
 function undo() {
@@ -237,7 +296,7 @@ function unitHtml(u: number, left: boolean, burstable: Set<number>): string {
   const x = (left ? X_ME : X_OP)[slot] - 100, y = (left ? Y_ME : Y_OP)[slot] - 262;
   const hp = gu(g, u, U.Hp), mx = gu(g, u, U.MaxHp), md = gu(g, u, U.Madness), f = gu(g, u, U.FateDefId);
   const cls = ["unit", left ? "" : "en", alive(g, u) ? "" : "dead", alive(g, u) && md >= 100 ? "full" : "", burstable.has(u) ? "bst" : ""].filter(Boolean).join(" ");
-  const pop = pops.filter((p) => p.u === u).map((p) => `<div class="pop ${p.cls}">${esc(p.text)}</div>`).join("");
+  const pop = pops.filter((p) => p.u === u).map((p, k) => `<div class="pop ${p.cls}" style="--k:${k}">${esc(p.text)}</div>`).join("");
   return `<div class="${cls}" data-u="${u}" style="left:${x}px;top:${y}px">
     <div class="fig" style="--ac:${ATTR[ch.attr] ?? "#777"}">${nameHtml(ch.name)}</div>
     <div class="plate"><div class="bg"></div>${attrIcon(ch.attr).replace('class="attr"', 'class="att"')}
@@ -257,7 +316,7 @@ function tagsOf(side: number, i: number): string {
 }
 function face(defId: number, owner: number, cost: string, cls = "", attrs = "", style = "", tag = ""): string {
   const d = CARDS[defId];
-  const pic = d.kind === "fate" ? fateArt(d.name) : esc(owner >= 0 ? charOf(owner).name : "キーオーダー");
+  const pic = d.kind === "fate" ? fateArt(d.name) : esc(ownerName(defId, owner) ?? "キーオーダー");
   return `<button class="card${cls}" ${attrs} style="--ac:${colorOf(defId, owner)};${style}">
     <div class="top"><span class="cost mc">${cost}</span><span class="nm mc">${esc(d.name)}</span></div>
     <div class="pic">${pic}${tag ? `<span class="tag">${esc(tag)}</span>` : ""}</div>
@@ -276,7 +335,7 @@ function renderBanner() {
   const pc = peek !== null ? g.players[viewSide].hand[peek] : undefined;
   if (pc) { // 押して読んでいる(使えない・相手の番)
     const c = pc;
-    html = `<b class="mc">${esc(CARDS[c.defId].name)}</b><span>${esc(textOf(c.defId))}</span><em>${canAct() ? "今は使えません" : "相手の番"}</em>`;
+    html = `<b class="mc">${esc(CARDS[c.defId].name)}</b><span>${esc(textOf(c.defId))}</span><em>${!canAct() ? "相手の番" : locked(c.owner) ? `${esc(charOf(c.owner).name)}が行動できない(${gs(g, c.owner, S.Coma) ? "昏睡" : "極上の睡眠"})` : "今は使えません"}</em>`;
   }
   if (!html && note && Date.now() < noteUntil) html = note;
   if (!html && g.winner !== -1) html = `<b class="mc">${g.winner === 2 ? "引き分け" : `${SIDE[g.winner]} の勝ち`}</b><span>設定から新しい対戦</span>`;
@@ -362,17 +421,25 @@ function render() {
   const n = pm.hand.length;
   $("hand").innerHTML = g.phase === 1 ? "" : pm.hand.map((c, i) => {
     const p = handPos(i, n);
-    return face(c.defId, c.owner, costOf(me, i), playable.has(i) ? "" : " no", `data-i="${i}"`, `left:${p.left}px;top:${p.top}px;transform:rotate(${p.rot}deg)`, tagsOf(me, i));
+    const cls = (playable.has(i) ? "" : " no") + (locked(c.owner) ? " lock" : "") + (fresh.has(c.uid) ? " new" : "");
+    return face(c.defId, c.owner, costOf(me, i), cls, `data-i="${i}"`, `left:${p.left}px;top:${p.top}px;transform:rotate(${p.rot}deg)`, tagsOf(me, i));
   }).join("");
   ($("end") as HTMLButtonElement).disabled = !human || !!g.pending;
   // 選択のモーダル(山札から選ぶ等/選択肢つきのカード)
   const pick = $("pick");
   let ov = "";
-  if (g.pending && human) {
-    ov = `<div class="win"><h3 class="mc">カードを1枚選択</h3><div class="opts">${acts.map((a) => {
-      const id = g.pending!.options[aIndex(a)], d = CARDS[id];
-      return `<button class="optc" data-a="${a}">${d.kind === "fate" ? fateArt(d.name) : ""}<b class="mc">${esc(d.name)}</b><p>${esc(textOf(id))}</p></button>`;
-    }).join("")}</div></div>`;
+  pick.classList.toggle("pk", !!(g.pending && human));
+  pick.classList.toggle("hid", !!(g.pending && human) && pickHidden);
+  if (g.pending && human) { // 実機と同じ:タップで選ぶ(金枠)→「確認」で決める/「カードを隠す」で盤面を見る/長押しで状態説明
+    const pd = g.pending;
+    const title = pd.kind === "pickCopyToDeck" ? "カードを1枚選択して山札に追加" : "カードを1枚選択して手札に追加";
+    ov = `<h3 class="mc">${title}</h3><div class="pkrow">${acts.map((a) => {
+      const idx = aIndex(a), id = pd.options[idx], d = CARDS[id];
+      const owner = pd.deckCards?.[idx]?.owner ?? -1;
+      const cost = d.cost === "null" ? "" : d.cost === "x" ? "X" : String(pd.costZero ? 0 : d.cost);
+      return face(id, owner, cost, ` optc${pickSel === a ? " on" : ""}`, `data-a="${a}" data-id="${id}"`);
+    }).join("")}</div><button class="btn mc" id="pickOk"${pickSel === null ? " disabled" : ""}>確 認</button>
+      <button id="pickHide"><span>${pickHidden ? "カードを表示" : "カードを隠す"}</span><i></i></button>`;
   } else if (human && choiceOpen && needsChoice()) {
     const d = CARDS[g.players[g.active].hand[sel!].defId];
     ov = `<div class="win"><h3 class="mc">${esc(d.name)}:どちらを使う?</h3><div class="opts">${[...new Set(selActs(acts).map(aChoice))].map((c) => `<button class="optc" data-c="${c}"><b>${esc(d.choiceLabels![c])}</b></button>`).join("")}</div><button class="btn" id="cancel">やめる</button></div>`;
@@ -410,7 +477,9 @@ document.addEventListener("click", (e) => {
   if (!canAct()) { if (el.dataset.u !== undefined) showNote(unitInfo(Number(el.dataset.u)), 4000, true); return; }
   if (id === "end") return act(legalActions(g).find((a) => aKind(a) === AK.EndTurn)!);
   if (id === "cancel") { clearSel(); return render(); }
-  if (el.dataset.a) return act(Number(el.dataset.a));
+  if (el.dataset.a) { if (tipShown) { tipShown = false; return; } pickSel = Number(el.dataset.a); return render(); } // 選ぶだけ(金枠)
+  if (id === "pickOk" && pickSel !== null) return act(pickSel);
+  if (id === "pickHide") { pickHidden = !pickHidden; return render(); }
   if (el.dataset.c) {
     selChoice = Number(el.dataset.c); choiceOpen = false;
     const dt = dropTarget; dropTarget = -1;
@@ -419,6 +488,7 @@ document.addEventListener("click", (e) => {
     const a = readyNoTarget(cand);
     return a !== null ? act(a) : render();
   }
+  if (g.pending) { if (el.dataset.u !== undefined) showNote(unitInfo(Number(el.dataset.u)), 4000); return; } // 選択のモーダル中(カードを隠している時)は見るだけ
   if (el.dataset.u !== undefined) {
     const u = Number(el.dataset.u);
     if (sel !== null && el.classList.contains("tgt")) {
@@ -497,6 +567,9 @@ document.addEventListener("pointerdown", (e) => {
   const [sx, sy] = toStage(e.clientX, e.clientY);
   floatCard(i, true);
   placeFloat(sx, sy, true); // 押している間は大きいカード(実機と同じ)
+  clearTimeout(tipTimer);
+  const f = $("float"), defId = g.players[viewSide].hand[i].defId;
+  tipTimer = setTimeout(() => showTip(textOf(defId), parseFloat(f.style.left) + 356, HAND_TOP - 560), 600) as unknown as number; // 押し続けると状態説明
 });
 document.addEventListener("pointermove", (e) => {
   if (!drag || e.pointerId !== drag.id || peek !== null) return; // 読んでいるだけのカードはドラッグしない
@@ -504,6 +577,7 @@ document.addEventListener("pointermove", (e) => {
   const [sx, sy] = toStage(e.clientX, e.clientY);
   if (!drag.moved) {
     drag.moved = true;
+    clearTimeout(tipTimer); hideTip();
     floatCard(drag.i, false);
     document.querySelector(`#hand .card[data-i="${drag.i}"]`)?.classList.add("drag");
   }
@@ -518,6 +592,7 @@ function endDrag(e: PointerEvent, cancel: boolean) {
   const d = drag;
   drag = null;
   swallowAt = Date.now();
+  clearTimeout(tipTimer); hideTip();
   $("float").hidden = true;
   if (peek !== null) { peek = null; return syncSel(); } // 読んでいただけ:離すと閉じる
   if (!d.moved) { // タップ
@@ -541,6 +616,19 @@ function endDrag(e: PointerEvent, cancel: boolean) {
   }
   clearSel(); syncSel(); // 手札へ戻した・対象の外で離した:やめる
 }
+// 選択のモーダルのカードを長押し → 状態説明(離すと閉じる。その後の click では選ばない)
+document.addEventListener("pointerdown", (e) => {
+  const el = (e.target as HTMLElement).closest("#pick .optc[data-id]") as HTMLElement | null;
+  if (!el) return;
+  tipShown = false;
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(() => {
+    const row = el.parentElement as HTMLElement;
+    showTip(textOf(Number(el.dataset.id)), row.offsetLeft + el.offsetLeft + el.offsetWidth + 12, row.offsetTop);
+    tipShown = !$("tip").hidden;
+  }, 380) as unknown as number;
+});
+for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => { if (!drag) { clearTimeout(tipTimer); hideTip(); } });
 document.addEventListener("pointerup", (e) => endDrag(e, false));
 document.addEventListener("pointercancel", (e) => endDrag(e, true));
 
