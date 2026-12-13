@@ -823,6 +823,8 @@ export function step(g: GameState, a: Action) {
   return playCard(g, aIndex(a), { target: aTarget(a), choice: aChoice(a) });
 }
 
+export const isAttackCard = (d: CardDef) => d.kind === "attack" || !!d.asAttack;
+
 export function srcKindOf(d: CardDef): SourceKind {
   if (d.kind === "attack" || d.asAttack) return SourceKind.Attack | (d.kind === "skill" ? SourceKind.Skill : 0);
   if (d.kind === "skill") return SourceKind.Skill;
@@ -862,6 +864,11 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   }
   if (d.kind === "skill") {
     if (self >= 0 && alive(g, self)) fateOf(g, self)?.onSkillAfter?.(ctx, self, c);
+    // カエクスの狂気解放:このターンの次の3回のスキル使用後に蓄力1(使ったのが誰でも。仮決め)
+    for (const u of unitsOf(side)) {
+      const k = gs(g, u, S.KaexSkillLeft);
+      if (k > 0 && alive(g, u)) { applyStatus(g, u, S.Charge, 1); ss(g, u, S.KaexSkillLeft, k - 1); }
+    }
     ep.enemyLastSkillDefId = c.defId;
     ep.enemySkillsThisTurn++;
     eachFate(g, enemySide(side), (h, owner) => h.onEnemySkill?.(ctx, owner, c));
@@ -1030,6 +1037,11 @@ function endTurn(g: GameState) {
     const bl = gs(g, u, S.Bleed);
     if (bl > 0 && alive(g, u)) { ss(g, u, S.Bleed, 0); tickDamage(ctx, u, bl); }
     if (g.winner !== -1) return;
+  }
+  for (const u of mine) {
+    // カエクスの狂気解放:使い切らなかった1回につき12回復
+    const k = gs(g, u, S.KaexSkillLeft);
+    if (k > 0 && alive(g, u)) heal({ ...ctx, self: u }, u, 12 * k);
   }
   for (const u of mine) if (alive(g, u)) gainMadness(g, u, F.TURN_END_MADNESS);
   for (const u of mine) {

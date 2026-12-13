@@ -3,6 +3,7 @@ import "./defs/common.ts";
 import "./defs/chars.ts";
 import "./defs/fates.ts";
 import "./defs/guard.ts";
+import "./defs/fighter.ts";
 
 export * from "./types.ts";
 export * from "./core.ts";
