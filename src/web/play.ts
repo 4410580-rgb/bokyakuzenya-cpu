@@ -7,6 +7,7 @@ import { STATUS, Kind } from "../engine/rules/statusTable.ts";
 import { PROTO_TEAMS } from "../verify/teams.ts";
 import { CARD_TEXT, BURST_TEXT, STATUS_LABEL } from "./texts.ts";
 import { attrIcon, fateArt, charSquare, ATTR } from "./art.ts";
+import { beamMove } from "../ai/beam.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -18,6 +19,16 @@ let log: string[] = [];
 let sel: number | null = null; // 手札の index、または -1-u(狂気解放)
 let selChoice: number | null = null;
 let pops: { u: number; text: string; cls: string }[] = [];
+let cpuTimer = 0;
+const isCpu = (side: number) => (($(side === 0 ? "ctlA" : "ctlB") as HTMLSelectElement).value === "c");
+function cpuTick() {
+  clearTimeout(cpuTimer);
+  if (!g || g.winner !== -1 || !isCpu(g.active) || !$("menu").hidden) return;
+  cpuTimer = setTimeout(() => {
+    if (g.winner !== -1 || !isCpu(g.active)) return;
+    act(beamMove(g, { width: 16 }));
+  }, 650) as unknown as number;
+}
 
 const charOf = (u: number) => CHAR_LIST[g.charIds[u]];
 const unitName = (u: number) => `${SIDE_NAME[u >> 2]}・${charOf(u).name}`;
@@ -242,6 +253,8 @@ function render() {
   pick.innerHTML = ov;
   pick.hidden = !ov;
   $("log").innerHTML = log.slice(0, 150).map((l) => `<li>${esc(l)}</li>`).join("");
+  if (isCpu(me) && g.winner === -1) { $("msg").textContent = `${SIDE_NAME[me]}(CPU)が考えています`; ($("end") as HTMLButtonElement).disabled = true; }
+  cpuTick();
 }
 
 function selectThen() {
@@ -259,8 +272,9 @@ document.addEventListener("click", (e) => {
   if (!el) return;
   if ((el as HTMLButtonElement).disabled) return;
   const id = el.id;
-  if (id === "gear") { $("menu").hidden = false; return; }
-  if (id === "close") { $("menu").hidden = true; return; }
+  if (g && isCpu(g.active) && g.winner === -1 && !["gear", "close", "new", "undo", "logBtn"].includes(id)) return;
+  if (id === "gear") { $("menu").hidden = false; clearTimeout(cpuTimer); return; }
+  if (id === "close") { $("menu").hidden = true; return render(); }
   if (id === "new") return start();
   if (id === "undo") return undo();
   if (id === "end") return act(legalActions(g).find((a) => aKind(a) === AK.EndTurn)!);

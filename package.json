@@ -8,7 +8,9 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "node --import tsx --test test/*.test.ts",
-    "fuzz": "tsx scripts/fuzz.ts"
+    "fuzz": "tsx scripts/fuzz.ts",
+    "arena": "tsx scripts/arena.ts",
+    "build:web": "node scripts/build-web.mjs"
   },
   "repository": {
     "type": "git",
