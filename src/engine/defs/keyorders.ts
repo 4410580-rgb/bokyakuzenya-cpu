@@ -4,7 +4,7 @@ import { card, cardId, keyOrderIds, fateIds, CARDS, CHAR_LIST } from "../registr
 import {
   hit, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive, livingOf, heal, addShield, DK, gainCard,
   cleanse, behind, rand, discardWhere, addDelayed, registerDelayed, revive, applyMystery, makeCard, addToDeckRandom,
-  equipFateById, ownerOfSkill, effCost, unitsOf, pushHand, healFlat, addShieldFlat, killUnit,
+  equipFateById, ownerOfSkill, effCost, unitsOf, pushHand, killUnit,
 } from "../core.ts";
 
 const enemies = (ctx: Ctx) => livingOf(ctx.g, enemySide(ctx.side));
@@ -49,9 +49,12 @@ KO("腐敗の饗宴", "味方1体に24シールド→対象は死亡し、その
   if (!killUnit(ctx, a.target)) su(g, a.target, U.Shield, 0); // 死亡を抵抗した(極夜と暁)時はシールドが消える(04:35)
   const live = others.filter((u) => gu(g, u, U.Alive) > 0);
   if (!live.length) return;
-  // 2体以上への分け方は仮決め(均等・端数切り捨て)。回復・シールドは重傷・死闘だけ効く
-  const eh = Math.floor(hp / live.length), es = Math.floor(sh / live.length);
-  for (const u of live) { healFlat(g, u, eh); addShieldFlat(g, u, es); }
+  // 均等・端数は切り上げ(開発者 04:37)。重傷・死闘で減らない(開発者 04:37「はず。暫定で」・ミューズ確認)
+  const eh = Math.ceil(hp / live.length), es = Math.ceil(sh / live.length);
+  for (const u of live) {
+    su(g, u, U.Hp, Math.min(gu(g, u, U.MaxHp), gu(g, u, U.Hp) + eh));
+    su(g, u, U.Shield, gu(g, u, U.Shield) + es);
+  }
 });
 KO("回帰の扉を越え", "味方全員のライフとシールドを前のターン開始時に戻す。最大ライフ-20、特効減少2、狂気半減", "none", (ctx) => {
   for (const u of allies(ctx)) {
