@@ -15,7 +15,7 @@ import { randomTeam } from "../src/verify/teams.ts";
 const [mode, nPairsS, startS, aSpec, bSpec] = process.argv.slice(2);
 const nPairs = Number(nPairsS), start = Number(startS);
 const outIdx = process.argv.indexOf("--out");
-const out = outIdx > 0 ? process.argv[outIdx + 1] : `data/bench-${mode}-${aSpec}-${bSpec}.jsonl`.replace(/[:=,/]/g, "");
+const out = outIdx > 0 ? process.argv[outIdx + 1] : `data/bench-${mode}-${aSpec}-${bSpec}.jsonl`.replace(/[:=,]/g, "").replace(/(?<=bench-.*)\//g, "");
 
 type Bot = (g: GameState) => Action;
 /** 対局ごとに作り直す(PUCT は同じターンの間だけ木を持ち越す) */
@@ -30,6 +30,7 @@ function bot(spec: string): Bot {
       fpuReduction: o.fpu === undefined ? undefined : o.fpu === "none" ? null : Number(o.fpu),
       pwBase: o.pw ? Number(o.pw.split("/")[0]) : undefined, pwMul: o.pw ? Number(o.pw.split("/")[1]) : undefined,
       cPuct: o.c ? Number(o.c) : undefined, valueScale: o.scale ? Number(o.scale) : undefined,
+      horizon: (o.h as "v1" | "v2") ?? undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined,
     };
     if (o.reuse === "0") return (g) => puctMoveNew(g, opts);
     return createPuctBot(opts);

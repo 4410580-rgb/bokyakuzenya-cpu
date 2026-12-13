@@ -2,9 +2,8 @@
 // ・1本の木。毎反復ルートで determinize して、木の中では clone せずに破壊的に step する
 // ・エッジのキーは手札の添字ではなく意味(actionSemKey)。同じカードの重複は1本にまとまる
 // ・各エッジは N(訪問)・W(価値の合計。ルート側から見た値)・logit(actionPrior)。P は毎反復、今合法な手だけで softmax(Neon C0 [Q1] P1・P2)
-// ・PUCT の分子は候補の総訪問数の平方根、未訪問の手は FPU=親の平均−0.2(P3)
-// ・Progressive Widening:P の上位 K(N)=min(L, 4+⌊1.5√N⌋) 本だけを候補にする
-// ・葉は今のターンの終わりまで(まだ相手の番に入っていなければ相手1ターンも)貪欲な rollout をしてから tanh(evaluate/450)
+// ・PUCT の分子は候補の総訪問数の平方根。未訪問の手の Q・Progressive Widening・rollout・scale・マリガンは指定で切り替え(既定は v1 の値。計測は handoff 07:2x)
+// ・葉は rollout(既定:葉が自分の番なら自分+相手の2ターン)をしてから tanh(evaluate/scale)
 // ・同じ自分のターンの間は木を持ち越す(Tree Reuse。createPuctBot)
 import {
   legalActions, step, pack, aKind, aIndex, aTarget, aChoice, AK, CARDS, effCost, gu, gs, alive, unitsOf, U, S,
@@ -18,21 +17,25 @@ import { chooseMulligan } from "./mulligan.ts";
 export interface SearchBudget {
   timeMs?: number;
   maxIters?: number;
-  cPuct?: number; // 既定 1.1
+  cPuct?: number; // 既定 1.4
   rolloutOppTurn?: boolean; // 既定 true
   /** 案A:相手の番の後、自分の番の初めに狂気解放・遅延効果があればその番も rollout(既定 false。計測してから既定を決める) */
   rolloutExtend?: boolean;
-  /** rollout の方策:greedy(85% 最善・15% 次点)| softmax(actionPrior×2 の softmax。v1)。既定 greedy */
+  /** rollout の方策:greedy(85% 最善・15% 次点)| softmax(actionPrior×2 の softmax。v1)。既定 softmax */
   rolloutMode?: "greedy" | "softmax";
-  /** 未訪問の手の Q:親の平均からいくつ引くか。null なら 0 固定(v1)。既定 0.2 */
+  /** 未訪問の手の Q:親の平均からいくつ引くか。null なら 0 固定(v1)。既定 null */
   fpuReduction?: number | null;
-  /** Progressive Widening:K = base + mul·√N(既定 4・1.5。v1 は 6・2) */
+  /** Progressive Widening:K = base + mul·√N(既定 6・2。Neon C0 の案は 4・1.5) */
   pwBase?: number;
   pwMul?: number;
+  /** rollout の長さ:v2(木が相手の番に入っていれば今のターンだけ)| v1(葉が自分の番なら常に自分+相手の2ターン)。既定 v1 */
+  horizon?: "v1" | "v2";
+  /** マリガン:何ターン目の終わりまで見るか(既定 1。2 は Neon C0 の M1 案) */
+  mulliganTurns?: 1 | 2;
   weights?: EvalWeights;
   seed?: number;
   determinize?: DeterminizeOpts;
-  valueScale?: number; // 既定 450
+  valueScale?: number; // 既定 250
 }
 
 export interface Edge {
@@ -197,7 +200,7 @@ function burstReady(g: GameState, me: Side): boolean {
 function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, extend: boolean, soft: boolean, rs: { v: number }): void {
   // 今のターンの終わりまで。木がまだ相手の番に入っていない(ルートと同じ自分のターン)なら相手の1ターンも。
   // extend:相手の番が終わって自分の番の初めに狂気解放・遅延効果があれば、その自分の番も(ターンをまたぐ準備の帰結を見る)
-  const two = g.active === me && oppTurn && g.turn <= rootTurn;
+  const two = g.active === me && oppTurn && (rootTurn < 0 || g.turn <= rootTurn);
   let turnsLeft = two ? 2 : 1;
   let extended = false;
   let lastActive = g.active;
@@ -225,11 +228,12 @@ function leafValue(g: GameState, me: Side, w: EvalWeights, scale: number): numbe
 export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoot?: PuctNode): SearchResult {
   const t0 = performance.now();
   const me = truth.active as Side;
-  const sel: SelOpts = { cPuct: budget.cPuct ?? 1.1, fpuR: budget.fpuReduction === undefined ? 0.2 : budget.fpuReduction, pwBase: budget.pwBase ?? 4, pwMul: budget.pwMul ?? 1.5 };
-  const soft = budget.rolloutMode === "softmax";
+  // 既定は v1 の値(Neon C0 の値はミラー 60〜100試合で v1 を上回らなかった:handoff 07:2x)
+  const sel: SelOpts = { cPuct: budget.cPuct ?? 1.4, fpuR: budget.fpuReduction === undefined ? null : budget.fpuReduction, pwBase: budget.pwBase ?? 6, pwMul: budget.pwMul ?? 2 };
+  const soft = (budget.rolloutMode ?? "softmax") === "softmax";
   const oppTurn = budget.rolloutOppTurn ?? true;
   const w = budget.weights ?? DEFAULT_WEIGHTS;
-  const scale = budget.valueScale ?? 450;
+  const scale = budget.valueScale ?? 250;
   const timeMs = budget.timeMs ?? (budget.maxIters ? Infinity : 200);
   const maxIters = budget.maxIters ?? Infinity;
   const root = reuseRoot ?? newNode();
@@ -258,7 +262,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
       if (!c.e.child) {
         c.e.child = newNode();
         nodes.push(c.e.child);
-        if (g.winner === -1) rollout(g, me, oppTurn, truth.turn, budget.rolloutExtend ?? false, soft, rs);
+        if (g.winner === -1) rollout(g, me, oppTurn, (budget.horizon ?? "v1") === "v1" ? -1 : truth.turn, budget.rolloutExtend ?? false, soft, rs);
         value = leafValue(g, me, w, scale);
         break;
       }
@@ -280,7 +284,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
 
 /** 今打つ1手(木を持ち越さない) */
 export function puctMove(g: GameState, budget: SearchBudget = {}): Action {
-  if (g.phase === 1) return chooseMulligan(g);
+  if (g.phase === 1) return chooseMulligan(g, { turns: budget.mulliganTurns ?? 1 });
   return searchPuct(g, budget).action;
 }
 
@@ -293,7 +297,7 @@ export interface PuctBotOpts extends SearchBudget {
 export function createPuctBot(opts: PuctBotOpts = {}) {
   let reuse: PuctNode | null = null, turn = -1, side = -1, used = 0;
   return (g: GameState): Action => {
-    if (g.phase === 1) return chooseMulligan(g);
+    if (g.phase === 1) return chooseMulligan(g, { turns: opts.mulliganTurns ?? 1 });
     if (g.turn !== turn || g.active !== side) { reuse = null; turn = g.turn; side = g.active; used = 0; }
     let timeMs = opts.timeMs ?? 200;
     if (opts.turnMs) {
