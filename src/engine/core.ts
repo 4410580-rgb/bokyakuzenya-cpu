@@ -41,7 +41,7 @@ function newPlayer(): PlayerState {
     ap: 0, apMax: 3, hand: [], deck: [], returnPool: [],
     cardsPlayed: 0, skillsPlayed: 0, attacksPlayed: 0, apSpentThisTurn: 0,
     lastSkillDefId: 0, skillHistory: [], turnsTaken: 0,
-    enemyLastSkillDefId: 0, thousandFoldBonus: 0, boxChildBonus: 0, enemySkillsThisTurn: 0, enemyKeyOrdersThisTurn: 0,
+    enemyLastSkillDefId: 0, thousandFoldBonus: 0, boxChildBonus: 0, enemySkillsThisTurn: 0, enemyKeyOrdersThisTurn: 0, revealed: [],
   };
 }
 
@@ -121,7 +121,7 @@ function cloneCards(a: CardInst[]): CardInst[] {
   return r;
 }
 function clonePlayer(p: PlayerState): PlayerState {
-  return { ...p, hand: cloneCards(p.hand), deck: cloneCards(p.deck), returnPool: cloneCards(p.returnPool), skillHistory: p.skillHistory.slice() };
+  return { ...p, hand: cloneCards(p.hand), deck: cloneCards(p.deck), returnPool: cloneCards(p.returnPool), skillHistory: p.skillHistory.slice(), revealed: p.revealed.slice() };
 }
 export function cloneGame(g: GameState): GameState {
   return {
@@ -129,7 +129,7 @@ export function cloneGame(g: GameState): GameState {
     charIds: g.charIds.slice(), u: g.u.slice(), st: g.st.slice(),
     players: [clonePlayer(g.players[0]), clonePlayer(g.players[1])],
     delayed: g.delayed.map((d) => ({ ...d })),
-    pending: g.pending ? { ...g.pending, options: g.pending.options.slice() } : null,
+    pending: g.pending ? { ...g.pending, options: g.pending.options.slice(), deckCards: g.pending.deckCards ? cloneCards(g.pending.deckCards) : undefined } : null,
   };
 }
 
@@ -680,6 +680,7 @@ export function gainCard(g: GameState, side: Side, defId: number, owner: number,
   if (owner >= 0 && !alive(g, owner)) return null; // 死亡したキャラのカードは受け取らない
   const c = makeCard(g, defId, owner);
   c.costMod = costMod;
+  c.flags |= CardFlag.KnownToEnemy; // 効果で手札に入ったカードは相手に見えている(仮決め)
   p.hand.push(c);
   return c;
 }
@@ -915,7 +916,8 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   let back = false;
   if (d.phantom || c.flags & CardFlag.Phantom) { c.costMod += 1; c.phantomDisc = 0; back = true; }
   if (d.uses) { c.usesLeft--; if (c.usesLeft > 0) back = true; }
-  if (back && (self < 0 || alive(g, self)) && p.hand.length < handLimit(g, side)) p.hand.push(c);
+  if (back && (self < 0 || alive(g, self)) && p.hand.length < handLimit(g, side)) { c.flags |= CardFlag.KnownToEnemy; p.hand.push(c); }
+  if ((d.kind === "keyOrder" || d.kind === "fate") && !d.derived && !p.revealed.includes(c.origDefId)) p.revealed.push(c.origDefId);
   if (c.buriedPain > 0) buriedPainShield(ctx, c);
   for (const h of p.hand.slice()) {
     const od = CARDS[h.origDefId];

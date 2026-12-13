@@ -45,9 +45,21 @@ export const DEFAULT_WEIGHTS: EvalWeights = {
   win: 100000,
 };
 
-const ST_KEYS = (w: EvalWeights) => Object.keys(w.st).map(Number);
+// 状態の重みは長さ S.NUM の配列にして使い回す(毎回の配列作りをやめる。Neon E0 4往復目)
+const cache = new WeakMap<EvalWeights, { keys: number[]; vals: Float32Array }>();
+function stTable(w: EvalWeights) {
+  let t = cache.get(w);
+  if (!t) {
+    const keys = Object.keys(w.st).map(Number);
+    const vals = new Float32Array(S.NUM);
+    for (const k of keys) vals[k] = w.st[k]!;
+    t = { keys, vals };
+    cache.set(w, t);
+  }
+  return t;
+}
 
-function sideScore(g: GameState, side: Side, w: EvalWeights, keys: number[]): number {
+function sideScore(g: GameState, side: Side, w: EvalWeights, keys: number[], vals: Float32Array): number {
   let v = 0;
   for (const u of unitsOf(side)) {
     if (!alive(g, u)) continue;
@@ -57,7 +69,7 @@ function sideScore(g: GameState, side: Side, w: EvalWeights, keys: number[]): nu
     const md = gu(g, u, U.Madness);
     v += md >= 100 ? w.madnessFull : md * w.madnessPer;
     if (gu(g, u, U.FateDefId)) v += w.fate;
-    for (const k of keys) { const n = gs(g, u, k); if (n) v += n * w.st[k]!; }
+    for (const k of keys) { const n = gs(g, u, k); if (n) v += n * vals[k]; }
   }
   const p = g.players[side];
   v += w.apMax * p.apMax + w.hand * Math.min(p.hand.length, w.handCap);
@@ -73,8 +85,8 @@ export function evaluate(g: GameState, side: Side, w: EvalWeights = DEFAULT_WEIG
   if (g.winner === side) return w.win - g.turn;
   if (g.winner === enemySide(side)) return -w.win + g.turn;
   if (g.winner === 2) return 0;
-  const keys = ST_KEYS(w);
-  let v = sideScore(g, side, w, keys) - sideScore(g, enemySide(side), w, keys);
+  const { keys, vals } = stTable(w);
+  let v = sideScore(g, side, w, keys, vals) - sideScore(g, enemySide(side), w, keys, vals);
   // 相手の狂気解放の脅威
   for (const u of unitsOf(enemySide(side))) {
     if (alive(g, u) && gu(g, u, U.Madness) >= 100 && gs(g, u, S.Coma) === 0) v -= w.burstThreat;

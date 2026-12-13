@@ -25,3 +25,10 @@ export function randomTeam(seed: number): Team {
   const kos = keyOrderIds().filter((id) => !CARDS[id].derived);
   return { chars, keyOrders: pick(kos, 2), fates: pick(fateIds(), 4) };
 }
+
+/** ユーザーから受け取った強いデッキ(2026-12-14 04:16)。並びは前列から */
+export const POISON_DECK: Team = {
+  chars: ["アイギス", "ニムフィーア", "環行・ラモンナ", "サルバドル"],
+  keyOrders: ["回帰の扉を越え", "小さな願い"],
+  fates: ["腐朽の贈り物", "吸う", "旅の荷物", "死の分析"],
+};

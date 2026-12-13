@@ -5,6 +5,7 @@ import {
 } from "../engine/index.ts";
 import { nextU32 } from "../engine/rng.ts";
 import { evaluate, DEFAULT_WEIGHTS, type EvalWeights } from "./eval.ts";
+import { determinize } from "./belief.ts";
 
 export interface BeamOpts {
   width?: number;
@@ -50,20 +51,9 @@ export function stateKey(g: GameState): string {
   return `${a >>> 0}:${b >>> 0}:${g.turn}:${g.winner}`;
 }
 
-/** 探索用の写し:山札を混ぜ直し、乱数を替える */
+/** 探索用の写し:見えている情報だけから作り直す(相手の手札・山札の順番・乱数を覗かない) */
 function blind(g: GameState, seed: number): GameState {
-  const c = cloneGame(g);
-  let s = seed >>> 0 || 1;
-  for (const p of c.players) {
-    const d = p.deck;
-    for (let i = d.length - 1; i > 0; i--) {
-      s = nextU32(s);
-      const j = s % (i + 1);
-      const t = d[i]; d[i] = d[j]; d[j] = t;
-    }
-  }
-  c.rng = nextU32(s);
-  return c;
+  return determinize(g, g.active as Side, seed);
 }
 
 export function chooseTurnBeam(root: GameState, opts: BeamOpts = {}): BeamResult {

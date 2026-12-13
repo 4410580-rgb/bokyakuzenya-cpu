@@ -1,7 +1,7 @@
 // CPU 同士の対戦:beam vs random(DoD:95%以上)、時間も計る
 import { newGame, legalActions, step, aKind, AK, type GameState, type Action } from "../src/engine/index.ts";
 import { beamMove } from "../src/ai/beam.ts";
-import { PROTO_TEAMS } from "../src/verify/teams.ts";
+import { PROTO_TEAMS, randomTeam } from "../src/verify/teams.ts";
 import { nextU32 } from "../src/engine/rng.ts";
 
 type Bot = (g: GameState, s: { r: number }) => Action;
@@ -13,7 +13,9 @@ let beamWins = 0, n = 0, ms = 0, moves = 0;
 const t0 = performance.now();
 for (let i = 0; i < games; i++) {
   const mirror = process.argv.includes("--mirror");
-  const ta = PROTO_TEAMS[i % 4], tb = mirror ? ta : PROTO_TEAMS[(i + 1 + (i >> 2)) % 4];
+  const all = process.argv.includes("--all");
+  const ta = all ? randomTeam(9000 + (i >> 1)) : PROTO_TEAMS[i % 4];
+  const tb = mirror ? ta : all ? randomTeam(19000 + (i >> 1)) : PROTO_TEAMS[(i + 1 + (i >> 2)) % 4];
   const g = newGame([ta, tb], 1000 + i);
   const beamSide = i % 2;
   const s = { r: 77 + i };

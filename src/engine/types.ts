@@ -79,6 +79,7 @@ export const enum CardFlag {
   Phantom = 1 << 0, // 幻影
   VoidCard = 1 << 1, // 虚無が付いたカード
   Retain = 1 << 2, // 保有
+  KnownToEnemy = 1 << 3, // 相手に見えているカード(効果で手札に入った・手札に戻った)。山札から引いたカードには付かない
 }
 
 export interface CardInst {
@@ -130,6 +131,7 @@ export interface PlayerState {
   boxChildBonus: number; // 箱の中の童心の +10 の累積
   enemySkillsThisTurn: number; // このターンに相手が使ったスキルの数(洞察)
   enemyKeyOrdersThisTurn: number; // このターンに相手が使ったキーオーダーの数(無声の宴)
+  revealed: number[]; // 使って相手に見せたキーオーダー・運命の札の defId(決定化で重複を除く)
   turnsTaken: number; // このプレイヤーが始めたターンの数
 }
 
