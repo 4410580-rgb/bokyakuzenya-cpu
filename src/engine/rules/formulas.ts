@@ -66,9 +66,10 @@ export function calcDamage(f: DamageFactors): number {
 }
 
 /** 治癒・シールドの量(特効・成長・運命の札の%、特効減少、重傷、死闘) */
-export function calcHealOrShield(base: number, upPct: number, downEffPts: number, grief: boolean, deathMatch: number): number {
+export function calcHealOrShield(base: number, upPct: number, downEffPts: number, grief: boolean, deathMatch: number, confusionPct = 0): number {
   if (base <= 0) return 0;
   let x = (base * (100 + upPct)) / 100;
+  if (confusionPct > 0) x = (x * (100 - confusionPct)) / 100;
   if (downEffPts > 0) x = (x * Math.max(0, 100 - 10 * downEffPts)) / 100;
   if (grief) x = x / 2;
   for (let i = 0; i < deathMatch; i++) x = x / 2;
@@ -107,3 +108,14 @@ export function isSkillCard(kind: string): boolean {
 export const START_MADNESS = 20;
 /** 自分のターン終了時に、自分の覚醒体全員が獲得する狂気。相手側には入らない(ユーザー確認 2026-12-14) */
 export const TURN_END_MADNESS = 10;
+
+/**
+ * 不思議な効果(カレン・春の詩集・華麗な光景・無声の宴)の中身。仮のテーブル(検証リスト:どのバフ・デバフが出るか、確率)。
+ * [状態, 点数] から等確率で1つ
+ */
+export const MYSTERY_BUFFS: [number, number][] = [
+  [4 /* Empower 強化 */, 1], [3 /* Sturdy 堅固 */, 1], [11 /* Barrier バリア */, 1], [1 /* Charge 蓄力 */, 2],
+];
+export const MYSTERY_DEBUFFS: [number, number][] = [
+  [5 /* Weaken 倦怠 */, 1], [2 /* Vulnerable 軟化 */, 1], [20 /* Slow 鈍化 */, 1], [6 /* WeakPoint 弱点 */, 1],
+];

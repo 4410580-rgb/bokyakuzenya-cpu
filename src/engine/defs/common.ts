@@ -3,7 +3,7 @@ import { S, U, DelayedKind, type Ctx } from "../types.ts";
 import { card, keyOrderIds, cardId } from "../registry.ts";
 import {
   hit, frontOf, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive, behind, livingOf,
-  heal, discardWhere, rand, DK, addDelayed, registerDelayed, gainCard, sideOf,
+  heal, discardWhere, rand, DK, addDelayed, registerDelayed, gainCard, sideOf, fateOf,
 } from "../core.ts";
 
 /** 「攻撃」として扱うカードのダメージの付け方(ロータン・コスト0 の貫通50%) */
@@ -13,9 +13,13 @@ export function atkOpts(ctx: Ctx, extra: { kind?: DK } = {}) {
 }
 
 card({
-  key: "攻撃", name: "攻撃", kind: "attack", cost: "null", target: "none",
-  play(ctx) {
-    const t = frontOf(ctx.g, enemySide(ctx.side));
+  key: "攻撃", name: "攻撃", kind: "attack", cost: "null",
+  // 運命の札で対象を選べる時だけ選ぶ(寵愛など)
+  target: (_ch, g, c) => (c && c.owner >= 0 ? fateOf(g, c.owner)?.attackTargetSpec : undefined) ?? "none",
+  play(ctx, a) {
+    let t = a.target >= 0 ? a.target : frontOf(ctx.g, enemySide(ctx.side));
+    const ov = fateOf(ctx.g, ctx.self)?.overrideAttackTarget;
+    if (ov && t >= 0) t = ov(ctx, ctx.self, t);
     if (t >= 0) hit(ctx, t, 10, atkOpts(ctx));
     gainMadness(ctx.g, ctx.self, 20);
   },

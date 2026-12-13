@@ -125,10 +125,15 @@ export interface PlayerState {
   apSpentThisTurn: number;
   lastSkillDefId: number;
   skillHistory: number[]; // (ターン<<18)|(回収済み印<<16)|defId
+  enemyLastSkillDefId: number; // 相手が最後に出したスキル(星の擬態)
+  thousandFoldBonus: number; // 千面重畳の +4 の累積
+  boxChildBonus: number; // 箱の中の童心の +10 の累積
+  enemySkillsThisTurn: number; // このターンに相手が使ったスキルの数(洞察)
+  enemyKeyOrdersThisTurn: number; // このターンに相手が使ったキーオーダーの数(無声の宴)
   turnsTaken: number; // このプレイヤーが始めたターンの数
 }
 
-export type PendingKind = "pickAddToHand" | "pickKeyOrder";
+export type PendingKind = "pickAddToHand" | "pickKeyOrder" | "pickFromDeck3" | "pickCopyToDeck";
 
 export interface PendingChoice {
   kind: PendingKind;
@@ -136,6 +141,9 @@ export interface PendingChoice {
   sourceUnit: number;
   options: number[]; // defId
   costZero: boolean;
+  deckCards?: CardInst[]; // pickFromDeck3:山札から一時的に抜いた実カード(残りは山札のランダムな位置へ)
+  costMod?: number; // pickCopyToDeck:コピーの消費の増減(唯一の種子 -1)
+  copies?: number; // pickCopyToDeck:コピーの枚数(唯一の種子 2)
 }
 
 export interface GameState {
@@ -187,12 +195,17 @@ export interface CardDef {
   uses?: number; // ○回使用可能
   prepare?: number; // 準備
   phantom?: boolean; // 幻影
-  retain?: boolean; // 保有(手札で働く。自分では使えない)
+  retain?: boolean; // 保有(手札で働く)。hook は常に CARDS[origDefId] を見る
+  unplayable?: boolean; // 自分では使えない(変化前の保有カードなど)
   choices?: number; // 選択肢の数(既定 1)
   choiceLabels?: string[];
   text?: string; // 効果文(表示用)
-  target: TargetSpec | ((choice: number) => TargetSpec);
+  target: TargetSpec | ((choice: number, g: GameState, c: CardInst) => TargetSpec);
   play: (ctx: Ctx, a: PlayArgs) => void;
+  /** 保有:手札にある時、カードが使われた後 */
+  retainAfterPlay?: (ctx: Ctx, self: CardInst, played: CardInst) => void;
+  /** 保有:手札にある時、自分のターン終了時 */
+  retainTurnEnd?: (ctx: Ctx, self: CardInst) => void;
   /** 運命の札の hook(装備時に働く) */
   fate?: FateHooks;
 }
@@ -207,8 +220,42 @@ export interface FateHooks {
   /** 装備者が敵を撃破した。overkill = 余ったダメージ */
   onKill?: (ctx: Ctx, unit: number, victim: number, overkill: number) => void;
   onCleanse?: (ctx: Ctx, unit: number, removed: number) => void;
-  /** 与えるダメージ・治癒・シールドの%加算(攻撃・スキル・狂気解放の別を見る) */
-  powerPct?: (g: GameState, unit: number, src: SourceKind) => number;
+  /** 装備者が与えるダメージ・治癒・シールドの%加算(攻撃・スキル・狂気解放の別と、ダメージ/治癒/シールドの別を見る) */
+  powerPct?: (g: GameState, unit: number, src: SourceKind, aspect: Aspect) => number;
+  /** 味方全員(actor)に効く%加算(理性の灯火など) */
+  teamPowerPct?: (g: GameState, owner: number, actor: number, src: SourceKind, aspect: Aspect) => number;
+  /** 「攻撃」の対象を選べるようにする(寵愛・忘却の手・欲望の海・深海の呼び声) */
+  attackTargetSpec?: TargetSpec;
+  /** 「攻撃」の対象を変える(切断と危害・臨界点・鏡の中の人) */
+  overrideAttackTarget?: (ctx: Ctx, unit: number, defaultTarget: number) => number;
+  beforeBurst?: (ctx: Ctx, unit: number) => void;
+  afterBurst?: (ctx: Ctx, unit: number) => void;
+  onAllyBurst?: (ctx: Ctx, owner: number, actor: number) => void;
+  onAttackBefore?: (ctx: Ctx, unit: number, target: number) => void;
+  /** dealt = その「攻撃」で与えた量の合計、hits = 当てた体数 */
+  onAttackAfter?: (ctx: Ctx, unit: number, target: number, dealt: number, hits: number) => void;
+  onAllyAttack?: (ctx: Ctx, owner: number, actor: number) => void;
+  onSkillAfter?: (ctx: Ctx, unit: number, card: CardInst) => void;
+  onEnemySkill?: (ctx: Ctx, owner: number, card: CardInst) => void;
+  onEnemyKeyOrder?: (ctx: Ctx, owner: number, card: CardInst) => void;
+  /** 装備者のカードの行動力消費を変える(悟りなど)。返り値が新しい消費 */
+  modCost?: (g: GameState, unit: number, card: CardInst, cost: number) => number;
+  onDamaged?: (ctx: Ctx, unit: number, attacker: number, dealt: number, isAttack: boolean) => void;
+  onLoseLife?: (ctx: Ctx, unit: number, lost: number) => void;
+  /** ライフを失って得る狂気の倍率(海の夢 = 2) */
+  madnessOnLoseLifeMul?: number;
+  onAllyDeath?: (ctx: Ctx, owner: number, dead: number) => void;
+  onEnemyDeath?: (ctx: Ctx, owner: number, dead: number) => void;
+  onAllyRevive?: (ctx: Ctx, owner: number, revived: number) => void;
+  /** 手札上限の増減(記憶螺旋 +2 など) */
+  handLimit?: number;
+}
+
+export const enum Aspect {
+  Damage = 1,
+  Heal = 2,
+  Shield = 4,
+  All = 7,
 }
 
 export const enum SourceKind {
@@ -225,7 +272,7 @@ export interface CharDef {
   hp: number;
   skills: string[]; // CardDef.key × 3
   burst: {
-    target: TargetSpec | ((choice: number) => TargetSpec);
+    target: TargetSpec | ((choice: number, g: GameState, c: CardInst) => TargetSpec);
     choices?: number;
     text?: string;
     play: (ctx: Ctx, a: PlayArgs) => void;

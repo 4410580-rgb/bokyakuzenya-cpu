@@ -11,7 +11,7 @@ const ASB = SourceKind.Attack | SourceKind.Skill | SourceKind.Burst;
 
 card({ key: "落日", name: "落日", kind: "fate", cost: 3, target: "allyAny", play() {},
   fate: {
-    powerPct: (_g, _u, src) => (src & ASB ? 5 : 0),
+    powerPct: (_g, _u, src) => (src & ASB ? 5 : 0), // ダメージ・治癒・シールドすべて
     onEquip: (ctx, u) => applyStatus(ctx.g, u, S.Growth, 5),
     onTurnStart: (ctx, u) => applyStatus(ctx.g, u, S.Growth, 5),
   } });
@@ -77,11 +77,12 @@ card({ key: "青石の玉座", name: "青石の玉座", kind: "fate", cost: 1, t
     },
   } });
 
-card({ key: "魂の誕生", name: "魂の誕生", kind: "fate", cost: "null", retain: true, target: "none", play() {},
-  retainAfterPlay(ctx, self) {
-    const pool = fateIds().filter((id) => id !== cardId("魂の誕生"));
-    const id = pool[rand(ctx.g, pool.length)];
-    self.defId = id;
+card({ key: "魂の誕生", name: "魂の誕生", kind: "fate", cost: "null", retain: true, unplayable: true, target: "none", play() {},
+  // 保有:カードを使うたびに他のランダムな運命の札に変わる(消費-1)。hook は origDefId から呼ばれるので変化後も続く
+  retainAfterPlay(ctx, self, played) {
+    if (played === self) return;
+    const pool = fateIds().filter((id) => id !== cardId("魂の誕生") && id !== self.defId);
+    self.defId = pool[rand(ctx.g, pool.length)];
     self.costMod = -1;
   } });
 

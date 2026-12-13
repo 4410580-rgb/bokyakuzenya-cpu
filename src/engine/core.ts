@@ -1,6 +1,6 @@
 // ルール engine の本体:state の作成・clone、効果の道具(ダメージ・付与・ドロー…)、死亡、ターンの進行、合法手、step
 import {
-  U, S, CardFlag, DelayedKind, SourceKind,
+  U, S, CardFlag, DelayedKind, SourceKind, Aspect, type FateHooks,
   type CardDef, type CardInst, type Ctx, type DelayedEffect, type GameState, type PlayerState,
   type Side, type TargetSpec, type Team, type PlayArgs,
 } from "./types.ts";
@@ -40,6 +40,7 @@ function newPlayer(): PlayerState {
     ap: 0, apMax: 3, hand: [], deck: [], returnPool: [],
     cardsPlayed: 0, skillsPlayed: 0, attacksPlayed: 0, apSpentThisTurn: 0,
     lastSkillDefId: 0, skillHistory: [], turnsTaken: 0,
+    enemyLastSkillDefId: 0, thousandFoldBonus: 0, boxChildBonus: 0, enemySkillsThisTurn: 0, enemyKeyOrdersThisTurn: 0,
   };
 }
 
@@ -47,7 +48,7 @@ export function makeCard(g: GameState, defId: number, owner: number): CardInst {
   const d = CARDS[defId];
   return {
     uid: ++g.seq, defId, origDefId: defId, owner, costMod: 0, phantomDisc: 0,
-    usesLeft: d.uses ?? 0, flags: 0, buriedPain: 0, buriedPainSide: 0, powerPctMod: 0, bonusDmg: 0,
+    usesLeft: d.uses ?? 0, flags: (d.phantom ? CardFlag.Phantom : 0) | (d.retain ? CardFlag.Retain : 0), buriedPain: 0, buriedPainSide: 0, powerPctMod: 0, bonusDmg: 0,
   };
 }
 
@@ -239,6 +240,13 @@ export function cleanse(ctx: Ctx | null, g: GameState, u: number, kind: "buff" |
   return n;
 }
 
+/** 不思議な効果(中身は formulas の仮のテーブル) */
+export function applyMystery(g: GameState, u: number, buff: boolean) {
+  const t = buff ? F.MYSTERY_BUFFS : F.MYSTERY_DEBUFFS;
+  const [s, n] = t[rand(g, t.length)];
+  applyStatus(g, u, s as S, n);
+}
+
 // ---------- 狂気 ----------
 export function gainMadness(g: GameState, u: number, n: number): number {
   if (!alive(g, u) || n <= 0) return 0;
@@ -261,13 +269,24 @@ function fateActive(g: GameState, u: number): CardDef | null {
   if (!f || gs(g, u, S.FateDisabledThisTurn) > 0) return null;
   return CARDS[f];
 }
-function upPctOf(ctx: Ctx, unit: number): number {
+/** 生きている味方 side の運命の札の hook を順に呼ぶ(纏着中は除く) */
+export function eachFate(g: GameState, side: Side, fn: (h: FateHooks, owner: number) => void) {
+  for (let u = side * 4; u < side * 4 + 4; u++) {
+    if (!alive(g, u)) continue;
+    const f = fateActive(g, u);
+    if (f?.fate) fn(f.fate, u);
+  }
+}
+export const fateOf = (g: GameState, u: number): FateHooks | undefined => fateActive(g, u)?.fate;
+
+function upPctOf(ctx: Ctx, unit: number, aspect: Aspect = Aspect.Damage): number {
   const g = ctx.g;
   if (unit < 0) return 0;
   let p = 10 * (gs(g, unit, S.SpecialEff) + gs(g, unit, S.TempSpecialEff));
   if (ctx.src & (SourceKind.Attack | SourceKind.Skill | SourceKind.Burst)) p += gs(g, unit, S.Growth);
   const f = fateActive(g, unit);
-  if (f?.fate?.powerPct) p += f.fate.powerPct(g, unit, ctx.src);
+  if (f?.fate?.powerPct) p += f.fate.powerPct(g, unit, ctx.src, aspect);
+  eachFate(g, sideOf(unit), (h, owner) => { if (h.teamPowerPct) p += h.teamPowerPct(g, owner, unit, ctx.src, aspect); });
   if (ctx.card) p += ctx.card.powerPctMod;
   return p;
 }
@@ -359,6 +378,8 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   su(g, t, U.Hp, hp - lost);
   r.dealt += absorbed + lost;
   r.hpLost += lost;
+  if (ctx.src & SourceKind.Attack && s >= 0) { atkAcc.dealt += absorbed + lost; atkAcc.hits++; }
+  if (lost > 0) fateOf(g, t)?.onLoseLife?.(ctx, t, lost);
   const overkill = rest - lost;
 
   // 倒れたら先に死亡処理(倒れた一撃では反撃しない:ユーザー確認。状態・狂気も起こさない)
@@ -375,8 +396,13 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
     if (gs(g, t, S.LilyPainMadness) > 0) gainMadness(g, t, 20);
     ss(g, t, S.WeakPoint, 0);
   }
-  if (active && s >= 0) onActiveHit(ctx, t, s);
+  if (active && s >= 0) {
+    onActiveHit(ctx, t, s);
+    if (alive(g, t)) fateOf(g, t)?.onDamaged?.(ctx, t, s, absorbed + lost, (ctx.src & SourceKind.Attack) !== 0);
+  }
 }
+/** いま処理中の「攻撃」で与えた量(運命の札の onAttackAfter 用) */
+const atkAcc = { dealt: 0, hits: 0 };
 
 function applySideStatus(ctx: Ctx, t: number, kind: DK, b: number, applyComa: boolean) {
   const g = ctx.g;
@@ -472,8 +498,10 @@ export function loseLife(ctx: Ctx, u: number, n: number): number {
   const hp = gu(g, u, U.Hp);
   const lost = Math.min(hp, n);
   su(g, u, U.Hp, hp - lost);
-  gainMadness(g, u, F.madnessFromDamage(lost, gu(g, u, U.MaxHp))); // ライフを失っても狂気が入る(仮決め・ミューズ確認)
-  if (gu(g, u, U.Hp) <= 0) tryDie(ctx, u, -1);
+  const mul = fateOf(g, u)?.madnessOnLoseLifeMul ?? 1;
+  gainMadness(g, u, mul * F.madnessFromDamage(lost, gu(g, u, U.MaxHp))); // ライフを失っても狂気が入る(仮決め・ミューズ確認)
+  if (gu(g, u, U.Hp) <= 0) { tryDie(ctx, u, -1); return lost; }
+  if (lost > 0) fateOf(g, u)?.onLoseLife?.(ctx, u, lost);
   return lost;
 }
 
@@ -493,13 +521,15 @@ function healRaw(g: GameState, u: number, n: number): number {
 export function heal(ctx: Ctx, u: number, base: number): number {
   const g = ctx.g;
   if (!alive(g, u)) return 0;
-  const n = F.calcHealOrShield(base, upPctOf(ctx, ctx.self), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch));
+  const conf = ctx.self >= 0 && gs(g, ctx.self, S.Confusion) > 0 ? 15 + rand(g, 21) : 0;
+  const n = F.calcHealOrShield(base, upPctOf(ctx, ctx.self, Aspect.Heal), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf);
   return healRaw(g, u, n);
 }
 export function addShield(ctx: Ctx, u: number, base: number): number {
   const g = ctx.g;
   if (!alive(g, u)) return 0;
-  const n = F.calcHealOrShield(base, upPctOf(ctx, ctx.self), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch));
+  const conf = ctx.self >= 0 && gs(g, ctx.self, S.Confusion) > 0 ? 15 + rand(g, 21) : 0;
+  const n = F.calcHealOrShield(base, upPctOf(ctx, ctx.self, Aspect.Shield), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf);
   su(g, u, U.Shield, gu(g, u, U.Shield) + n);
   return n;
 }
@@ -562,6 +592,8 @@ function kill(ctx: Ctx, u: number) {
   }
   g.delayed = g.delayed.filter((d) => d.targetUnit !== u || d.effectId === DELAY_REVIVE_ID);
   if (fateId) CARDS[fateId].fate?.onDeath?.(ctx, u);
+  eachFate(g, side, (h, owner) => h.onAllyDeath?.(ctx, owner, u));
+  eachFate(g, enemySide(side), (h, owner) => h.onEnemyDeath?.(ctx, owner, u));
   checkWin(g);
 }
 
@@ -577,6 +609,7 @@ export function revive(ctx: Ctx, u: number, hp: number): boolean {
   // そのすべてのカードを山札に戻す
   const p = g.players[sideOf(u)];
   for (const c of baseCardsOf(g, u)) p.deck.splice(rand(g, p.deck.length + 1), 0, c);
+  eachFate(g, sideOf(u), (h, owner) => { if (owner !== u) h.onAllyRevive?.(ctx, owner, u); });
   return true;
 }
 
@@ -593,12 +626,10 @@ export function handLimit(g: GameState, side: Side): number {
   let n = 10;
   for (const u of livingOf(g, side)) {
     const f = gu(g, u, U.FateDefId);
-    if (f) n += handLimitBonus(f);
+    if (f) n += CARDS[f].fate?.handLimit ?? 0;
   }
   return n;
 }
-export const HAND_LIMIT_BONUS = new Map<number, number>();
-function handLimitBonus(defId: number) { return HAND_LIMIT_BONUS.get(defId) ?? 0; }
 
 function rebuildDeck(g: GameState, side: Side) {
   const p = g.players[side];
@@ -652,7 +683,10 @@ export function discardWhere(ctx: Ctx, side: Side, pred: (c: CardInst) => boolea
   p.hand = keep;
   for (const c of gone) {
     const d = CARDS[c.defId];
-    if ((d.kind === "keyOrder" || d.kind === "fate") && !d.derived) p.returnPool.push(c);
+    if ((d.kind === "keyOrder" || d.kind === "fate") && !d.derived) {
+      if (c.defId !== c.origDefId) { c.defId = c.origDefId; c.costMod = 0; }
+      p.returnPool.push(c);
+    }
     if (c.buriedPain > 0) buriedPainShield(ctx, c);
   }
   return gone.length;
@@ -710,6 +744,7 @@ export function effCost(g: GameState, side: Side, c: CardInst): number {
   let v = d.cost + c.costMod - c.phantomDisc;
   if (c.owner >= 0 && gs(g, c.owner, S.SayaNextCostMinus2) > 0) v -= 2;
   if (v < 0) v = 0;
+  if (c.owner >= 0) { const mc = fateOf(g, c.owner)?.modCost; if (mc) v = Math.max(0, mc(g, c.owner, c, v)); }
   const isAtk = d.kind === "attack" || d.asAttack;
   if (!isAtk && c.owner >= 0) v += gs(g, c.owner, S.Slow); // 鈍化(準備で下げた後に足す)
   return v;
@@ -734,8 +769,8 @@ export const aIndex = (a: Action) => (a >> 4) & 0x3f;
 export const aTarget = (a: Action) => { const t = (a >> 10) & 0xf; return t === NO_T ? -1 : t; };
 export const aChoice = (a: Action) => (a >> 14) & 0x3;
 
-function specOf(spec: TargetSpec | ((c: number) => TargetSpec), choice: number): TargetSpec {
-  return typeof spec === "function" ? spec(choice) : spec;
+function specOf(spec: TargetSpec | ((ch: number, g: GameState, c: CardInst) => TargetSpec), choice: number, g: GameState, c: CardInst | null): TargetSpec {
+  return typeof spec === "function" ? spec(choice, g, c as CardInst) : spec;
 }
 
 export function legalActions(g: GameState): Action[] {
@@ -755,7 +790,7 @@ export function legalActions(g: GameState): Action[] {
   for (let i = 0; i < p.hand.length; i++) {
     const c = p.hand[i];
     const d = CARDS[c.defId];
-    if (d.retain) continue; // 保有のカードは使えない
+    if (d.unplayable) continue; // 自分では使えないカード(変化前の保有カードなど)
     const self = c.owner;
     if (self >= 0 && !canAct(g, self)) continue;
     const isAtk = d.kind === "attack" || d.asAttack;
@@ -763,14 +798,14 @@ export function legalActions(g: GameState): Action[] {
     if (effCost(g, side, c) > p.ap) continue;
     const nCh = d.choices ?? 1;
     for (let ch = 0; ch < nCh; ch++) {
-      for (const t of targetsFor(g, side, self, specOf(d.target, ch))) out.push(pack(AK.PlayCard, i, t < 0 ? NO_T : t, ch));
+      for (const t of targetsFor(g, side, self, specOf(d.target, ch, g, c))) out.push(pack(AK.PlayCard, i, t < 0 ? NO_T : t, ch));
     }
   }
   for (const u of unitsOf(side)) {
     if (!canAct(g, u) || gu(g, u, U.Madness) < 100) continue;
     const b = CHAR_LIST[g.charIds[u]].burst;
     const nCh = b.choices ?? 1;
-    for (let ch = 0; ch < nCh; ch++) for (const t of targetsFor(g, side, u, specOf(b.target, ch))) out.push(pack(AK.Burst, u, t < 0 ? NO_T : t, ch));
+    for (let ch = 0; ch < nCh; ch++) for (const t of targetsFor(g, side, u, specOf(b.target, ch, g, null))) out.push(pack(AK.Burst, u, t < 0 ? NO_T : t, ch));
   }
   out.push(pack(AK.EndTurn));
   return out;
@@ -808,13 +843,31 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   if (self >= 0 && gs(g, self, S.CardInhibit) > 0) tickDamage(ctx, self, gs(g, self, S.CardInhibit));
   if (g.winner !== -1 || (self >= 0 && !alive(g, self))) return;
 
+  const isAtk = d.kind === "attack" || d.asAttack;
+  if (isAtk && self >= 0) {
+    fateOf(g, self)?.onAttackBefore?.(ctx, self, args.target);
+    atkAcc.dealt = 0; atkAcc.hits = 0;
+  }
   if (d.kind === "fate") {
     equipFate(ctx, c, args.target, cost);
   } else {
     (ctx as Ctx & { cost: number }).cost = cost;
     d.play(ctx, args);
   }
-  const isAtk = d.kind === "attack" || d.asAttack;
+  const ep = g.players[enemySide(side)];
+  if (isAtk && self >= 0 && alive(g, self)) {
+    fateOf(g, self)?.onAttackAfter?.(ctx, self, args.target, atkAcc.dealt, atkAcc.hits);
+    eachFate(g, side, (h, owner) => h.onAllyAttack?.(ctx, owner, self));
+  }
+  if (d.kind === "skill") {
+    if (self >= 0 && alive(g, self)) fateOf(g, self)?.onSkillAfter?.(ctx, self, c);
+    ep.enemyLastSkillDefId = c.defId;
+    ep.enemySkillsThisTurn++;
+    eachFate(g, enemySide(side), (h, owner) => h.onEnemySkill?.(ctx, owner, c));
+  } else if (d.kind === "keyOrder") {
+    ep.enemyKeyOrdersThisTurn++;
+    eachFate(g, enemySide(side), (h, owner) => h.onEnemyKeyOrder?.(ctx, owner, c));
+  }
   if (isAtk && self >= 0 && alive(g, self)) {
     ss(g, self, S.Charge, 0);
     if (gs(g, self, S.RotanBuff) === 1) ss(g, self, S.RotanBuff, 2);
@@ -834,8 +887,8 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   if (back && (self < 0 || alive(g, self)) && p.hand.length < handLimit(g, side)) p.hand.push(c);
   if (c.buriedPain > 0) buriedPainShield(ctx, c);
   for (const h of p.hand.slice()) {
-    const hd = CARDS[h.defId];
-    if (hd.retain && hd.retainAfterPlay) hd.retainAfterPlay(ctx, h, c);
+    const od = CARDS[h.origDefId];
+    if (od.retain && od.retainAfterPlay) od.retainAfterPlay(ctx, h, c);
   }
   checkWin(g);
 }
@@ -864,7 +917,11 @@ function doBurst(g: GameState, u: number, args: PlayArgs) {
   const side = g.active;
   su(g, u, U.Madness, 0);
   const ctx: Ctx = { g, side, self: u, card: null, src: SourceKind.Burst };
+  fateOf(g, u)?.beforeBurst?.(ctx, u);
   CHAR_LIST[g.charIds[u]].burst.play(ctx, args);
+  if (g.winner !== -1) return;
+  if (alive(g, u)) fateOf(g, u)?.afterBurst?.(ctx, u);
+  eachFate(g, side, (h, owner) => { if (owner !== u) h.onAllyBurst?.(ctx, owner, u); });
   if (g.winner !== -1) return;
   const seal = gs(g, u, S.MadnessSeal);
   if (seal > 0 && alive(g, u)) tickDamage(ctx, u, seal); // 発動しても消えない(ユーザー)
@@ -876,6 +933,24 @@ function resolvePending(g: GameState, i: number) {
   g.pending = null;
   const defId = pd.options[i];
   if (!defId) return;
+  const p = g.players[pd.side];
+  if (pd.kind === "pickFromDeck3" && pd.deckCards) {
+    // 選んだ1枚を手札へ、残りは山札のランダムな位置へ(ファロス 1①)
+    pd.deckCards.forEach((c, k) => {
+      if (k === i && p.hand.length < handLimit(g, pd.side)) p.hand.push(c);
+      else p.deck.splice(rand(g, p.deck.length + 1), 0, c);
+    });
+    return;
+  }
+  if (pd.kind === "pickCopyToDeck") {
+    // コピーを山札のランダムな位置へ(唯一の種子)
+    for (let k = 0; k < (pd.copies ?? 1); k++) {
+      const c = makeCard(g, defId, pd.sourceUnit);
+      c.costMod = pd.costMod ?? 0;
+      p.deck.splice(rand(g, p.deck.length + 1), 0, c);
+    }
+    return;
+  }
   const c = gainCard(g, pd.side, defId, CARDS[defId].kind === "keyOrder" ? -1 : pd.sourceUnit, 0);
   const d = CARDS[defId];
   if (c && pd.costZero && typeof d.cost === "number") c.costMod = -d.cost;
@@ -904,6 +979,8 @@ function startTurn(g: GameState) {
   }
   p.ap = Math.max(0, p.apMax - borrow);
   p.cardsPlayed = 0; p.skillsPlayed = 0; p.attacksPlayed = 0; p.apSpentThisTurn = 0; p.lastSkillDefId = 0;
+  g.players[enemySide(side)].enemySkillsThisTurn = 0; g.players[enemySide(side)].enemyKeyOrdersThisTurn = 0;
+  for (let u = 0; u < 8; u++) su(g, u, U.FateTurnUsed, 0);
   const ctx: Ctx = { g, side, self: -1, card: null, src: SourceKind.Other };
   for (const u of mine) {
     if (!alive(g, u)) continue;
@@ -956,6 +1033,10 @@ function endTurn(g: GameState) {
     const sl = gs(g, u, S.BlissfulSleep);
     if (sl > 0) { ss(g, u, S.BlissfulSleep, sl - 1); if (sl - 1 === 0) applyStatus(g, u, S.SpecialEff, 5); }
   }
+  for (const h of p.hand.slice()) {
+    const od = CARDS[h.origDefId];
+    if (od.retain && od.retainTurnEnd) od.retainTurnEnd(ctx, h);
+  }
   // 手札:幻影は捨てる、準備で消費を下げる
   const keep: CardInst[] = [];
   for (const c of p.hand) {
@@ -976,9 +1057,3 @@ function endTurn(g: GameState) {
   startTurn(g);
 }
 
-// 型の拡張:保有カードの「カード使用後」
-declare module "./types.ts" {
-  interface CardDef {
-    retainAfterPlay?: (ctx: Ctx, self: CardInst, played: CardInst) => void;
-  }
-}
