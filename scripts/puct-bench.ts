@@ -1,12 +1,12 @@
 // Phase 4 の DoD の計測(Neon E0 4往復目 [Q4])。同じシード・先後入れ替えのペア戦
 // npx tsx scripts/puct-bench.ts <mode> <組数> <開始の組> <A> <B> [--out data/bench-xxx.jsonl]
 //   mode: mirror(同じ編成・先後入れ替え 2試合/組)| diff(異編成・先後と編成を入れ替え 4試合/組)
-//   A・B: "puct:<ms>" | "beam:<幅>"(A の勝率を出す)
+//   A・B: "puct:<ms>" | "puct:<ms>:<1ターンの上限ms>" | "beam:<幅>" | "beamm:<幅>"(マリガンだけ chooseMulligan)(A の勝率を出す)
 // 1試合ごとに --out へ1行追記する。同じ組・同じ試合が既に書いてあれば飛ばす(続きから再開できる)
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { newGame, step, type GameState, type Action, type Team, type Side } from "../src/engine/index.ts";
 import { beamMove } from "../src/ai/beam.ts";
-import { puctMove } from "../src/ai/puct.ts";
+import { createPuctBot } from "../src/ai/puct.ts";
 import { chooseMulligan } from "../src/ai/mulligan.ts";
 import { randomTeam } from "../src/verify/teams.ts";
 
@@ -15,26 +15,27 @@ const nPairs = Number(nPairsS), start = Number(startS);
 const outIdx = process.argv.indexOf("--out");
 const out = outIdx > 0 ? process.argv[outIdx + 1] : `data/bench-${mode}-${aSpec}-${bSpec}.jsonl`.replace(/:/g, "");
 
-type Bot = { move: (g: GameState) => Action; timed: boolean };
+type Bot = (g: GameState) => Action;
+/** 対局ごとに作り直す(PUCT は同じターンの間だけ木を持ち越す) */
 function bot(spec: string): Bot {
-  const [k, v] = spec.split(":");
-  if (k === "puct") return { move: (g) => puctMove(g, { timeMs: Number(v) }), timed: true };
-  if (k === "beam") return { move: (g) => beamMove(g, { width: Number(v) }), timed: false };
-  if (k === "beamm") return { move: (g) => (g.phase === 1 ? chooseMulligan(g) : beamMove(g, { width: Number(v) })), timed: false };
+  const [k, v, t] = spec.split(":");
+  if (k === "puct") return createPuctBot({ timeMs: Number(v), turnMs: t ? Number(t) : undefined });
+  if (k === "beam") return (g) => beamMove(g, { width: Number(v) });
+  if (k === "beamm") return (g) => (g.phase === 1 ? chooseMulligan(g) : beamMove(g, { width: Number(v) }));
   throw new Error(spec);
 }
-const A = bot(aSpec), B = bot(bSpec);
 
 const done = new Set<string>();
 if (existsSync(out)) for (const l of readFileSync(out, "utf8").split("\n")) if (l) { const r = JSON.parse(l); done.add(`${r.pair}/${r.game}`); }
 
 function play(teams: [Team, Team], seed: number, aSide: Side) {
   const g = newGame(teams, seed, 0);
+  const A = bot(aSpec), B = bot(bSpec);
   let k = 0, maxTurnMs = 0, turnMs = 0, lastTurn = -1, aMoves = 0, aMs = 0;
   while (g.winner === -1 && k < 4000) {
     const isA = g.active === aSide;
     const t = performance.now();
-    const a = (isA ? A : B).move(g);
+    const a = (isA ? A : B)(g);
     const dt = performance.now() - t;
     if (isA) {
       aMoves++; aMs += dt;

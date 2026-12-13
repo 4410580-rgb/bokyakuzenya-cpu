@@ -1,9 +1,11 @@
 // Phase 4:Determinized PUCT(SO-ISMCTS。Neon E0 4往復目 [Q2])
 // ・1本の木。毎反復ルートで determinize して、木の中では clone せずに破壊的に step する
 // ・エッジのキーは手札の添字ではなく意味(actionSemKey)。同じカードの重複は1本にまとまる
-// ・各エッジは N(訪問)・A(合法だった反復数)・W(価値の合計。ルート側から見た値)・P(事前確率)
-// ・Progressive Widening:P の上位 K(N)=min(L, 6+⌊2√N⌋) 本だけを候補にする
-// ・葉は「今のターンの終わり+相手1ターン」まで policy rollout してから tanh(evaluate/250)
+// ・各エッジは N(訪問)・W(価値の合計。ルート側から見た値)・logit(actionPrior)。P は毎反復、今合法な手だけで softmax(Neon C0 [Q1] P1・P2)
+// ・PUCT の分子は候補の総訪問数の平方根、未訪問の手は FPU=親の平均−0.2(P3)
+// ・Progressive Widening:P の上位 K(N)=min(L, 4+⌊1.5√N⌋) 本だけを候補にする
+// ・葉は今のターンの終わりまで(まだ相手の番に入っていなければ相手1ターンも)貪欲な rollout をしてから tanh(evaluate/450)
+// ・同じ自分のターンの間は木を持ち越す(Tree Reuse。createPuctBot)
 import {
   legalActions, step, pack, aKind, aIndex, aTarget, aChoice, AK, CARDS, effCost, gu, gs, alive, U, S,
   type GameState, type Action, type Side,
@@ -16,20 +18,19 @@ import { chooseMulligan } from "./mulligan.ts";
 export interface SearchBudget {
   timeMs?: number;
   maxIters?: number;
-  cPuct?: number; // 既定 1.4
+  cPuct?: number; // 既定 1.1
   rolloutOppTurn?: boolean; // 既定 true
   weights?: EvalWeights;
   seed?: number;
   determinize?: DeterminizeOpts;
-  valueScale?: number; // 既定 250
+  valueScale?: number; // 既定 450
 }
 
 export interface Edge {
   key: number;
   n: number;
-  a: number;
   w: number;
-  p: number;
+  logit: number;
   child: PuctNode | null;
 }
 export interface PuctNode {
@@ -42,6 +43,8 @@ export interface SearchResult {
   iters: number;
   ms: number;
   root: PuctNode;
+  /** 選んだ手の子(同じターンの次の手で reuseRoot に渡す) */
+  child: PuctNode | null;
 }
 
 // ---------- 意味でまとめたエッジキー ----------
@@ -56,7 +59,7 @@ export function actionSemKey(g: GameState, a: Action): number {
   if (k === AK.PlayCard) {
     const p = g.players[g.active];
     const c = p.hand[aIndex(a)];
-    h = mix(h, c.defId); h = mix(h, c.owner + 1); h = mix(h, effCost(g, g.active as Side, c) + 8);
+    h = mix(h, c.defId); h = mix(h, c.origDefId); h = mix(h, c.flags); h = mix(h, c.buriedPain); h = mix(h, c.buriedPainSide + 1); h = mix(h, c.owner + 1); h = mix(h, effCost(g, g.active as Side, c) + 8);
     h = mix(h, c.usesLeft); h = mix(h, c.bonusDmg); h = mix(h, c.powerPctMod + 1000);
     h = mix(h, aTarget(a) + 1); h = mix(h, aChoice(a));
   } else if (k === AK.Pending) {
@@ -97,48 +100,42 @@ export function actionPrior(g: GameState, a: Action): number {
 // ---------- 木 ----------
 const newNode = (): PuctNode => ({ n: 0, edges: new Map() });
 
-interface Cand { a: Action; e: Edge; }
+interface Cand { a: Action; e: Edge; p: number; }
 
-function softmaxInto(xs: number[]): void {
-  let mx = -Infinity;
-  for (const x of xs) if (x > mx) mx = x;
-  let sum = 0;
-  for (let i = 0; i < xs.length; i++) { xs[i] = Math.exp(xs[i] - mx); sum += xs[i]; }
-  for (let i = 0; i < xs.length; i++) xs[i] /= sum;
-}
-
-/** このノードで今合法な手とそのエッジ(無ければ作る)。A を数える */
+/** このノードで今合法な手とそのエッジ(無ければ作る)。P は今合法な手だけで softmax(常に ΣP=1) */
 function candidates(node: PuctNode, g: GameState, acts: Action[]): Cand[] {
   const out: Cand[] = [];
-  let fresh = false;
   for (const a of acts) {
     const key = actionSemKey(g, a);
     let e = node.edges.get(key);
-    if (!e) { e = { key, n: 0, a: 0, w: 0, p: 0, child: null }; node.edges.set(key, e); fresh = true; }
-    if (out.some((x) => x.e === e)) continue; // 同じ意味の手は1本
-    out.push({ a, e });
+    if (!e) { e = { key, n: 0, w: 0, logit: actionPrior(g, a), child: null }; node.edges.set(key, e); }
+    let dup = false;
+    for (const x of out) if (x.e === e) { dup = true; break; } // 同じ意味の手は1本
+    if (!dup) out.push({ a, e, p: 0 });
   }
-  if (fresh) {
-    // 事前確率は、今見えている合法手の中での softmax(新しいエッジが出た時だけ付け直す)
-    const ls = out.map((c) => actionPrior(g, c.a));
-    softmaxInto(ls);
-    for (let i = 0; i < out.length; i++) if (out[i].e.p === 0 || out[i].e.n === 0) out[i].e.p = ls[i];
-  }
-  for (const c of out) c.e.a++;
+  let mx = -Infinity;
+  for (const c of out) if (c.e.logit > mx) mx = c.e.logit;
+  let sum = 0;
+  for (const c of out) { c.p = Math.exp(c.e.logit - mx); sum += c.p; }
+  for (const c of out) c.p /= sum;
   return out;
 }
 
 function select(node: PuctNode, cands: Cand[], mine: boolean, cPuct: number): Cand {
   // Progressive Widening:P の上位 K 本
-  const K = Math.min(cands.length, 6 + Math.floor(2 * Math.sqrt(node.n)));
+  const K = Math.min(cands.length, 4 + Math.floor(1.5 * Math.sqrt(node.n)));
   let pool = cands;
-  if (K < cands.length) pool = cands.slice().sort((x, y) => y.e.p - x.e.p).slice(0, K);
+  if (K < cands.length) pool = cands.slice().sort((x, y) => y.p - x.p).slice(0, K);
+  let sumN = 0, sumW = 0;
+  for (const c of pool) { sumN += c.e.n; sumW += c.e.w; }
+  const parentQ = sumN > 0 ? (mine ? sumW / sumN : -sumW / sumN) : 0;
+  const fpu = sumN > 0 ? parentQ - 0.2 : 0;
+  const sqrtN = Math.sqrt(Math.max(1, sumN));
   let best = pool[0], bestS = -Infinity;
   for (const c of pool) {
     const e = c.e;
-    const q = e.n ? (mine ? e.w / e.n : -e.w / e.n) : 0;
-    const u = cPuct * e.p * Math.sqrt(e.a) / (1 + e.n);
-    const s = q + u;
+    const q = e.n ? (mine ? e.w / e.n : -e.w / e.n) : fpu;
+    const s = q + cPuct * c.p * sqrtN / (1 + e.n);
     if (s > bestS) { bestS = s; best = c; }
   }
   return best;
@@ -146,18 +143,24 @@ function select(node: PuctNode, cands: Cand[], mine: boolean, cPuct: number): Ca
 
 // ---------- rollout ----------
 function rolloutPick(g: GameState, acts: Action[], rs: { v: number }): Action {
+  // 貪欲(85% 最善・15% 次点)。他に打てる手があれば行動力を残して終わらない(Neon C0 [Q2])
   if (acts.length === 1) return acts[0];
-  const ls = acts.map((a) => actionPrior(g, a) * 2);
-  softmaxInto(ls);
+  const ap = g.players[g.active].ap;
+  let best = acts[0], bestS = -Infinity, second = acts[0], secondS = -Infinity;
+  for (const a of acts) {
+    if (aKind(a) === AK.EndTurn && ap > 0) continue;
+    const s = actionPrior(g, a);
+    if (s > bestS) { second = best; secondS = bestS; best = a; bestS = s; }
+    else if (s > secondS) { second = a; secondS = s; }
+  }
+  if (bestS === -Infinity) return acts[acts.length - 1];
   rs.v = nextU32(rs.v);
-  let r = (rs.v >>> 0) / 4294967296;
-  for (let i = 0; i < acts.length; i++) { r -= ls[i]; if (r <= 0) return acts[i]; }
-  return acts[acts.length - 1];
+  return (rs.v & 255) < 38 && secondS > -Infinity ? second : best;
 }
 
-function rollout(g: GameState, me: Side, oppTurn: boolean, rs: { v: number }): void {
-  // 今のターンの終わりまで。今が自分の番で oppTurn なら相手の1ターンも
-  let turnsLeft = g.active === me && oppTurn ? 2 : 1;
+function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, rs: { v: number }): void {
+  // 今のターンの終わりまで。木がまだ相手の番に入っていない(ルートと同じ自分のターン)なら相手の1ターンも
+  let turnsLeft = g.active === me && oppTurn && g.turn <= rootTurn ? 2 : 1;
   let lastActive = g.active;
   for (let k = 0; k < 120 && g.winner === -1; k++) {
     if (g.phase === 1) { step(g, pack(AK.Mulligan, 0)); continue; }
@@ -177,10 +180,10 @@ function leafValue(g: GameState, me: Side, w: EvalWeights, scale: number): numbe
 export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoot?: PuctNode): SearchResult {
   const t0 = performance.now();
   const me = truth.active as Side;
-  const cPuct = budget.cPuct ?? 1.4;
+  const cPuct = budget.cPuct ?? 1.1;
   const oppTurn = budget.rolloutOppTurn ?? true;
   const w = budget.weights ?? DEFAULT_WEIGHTS;
-  const scale = budget.valueScale ?? 250;
+  const scale = budget.valueScale ?? 450;
   const timeMs = budget.timeMs ?? (budget.maxIters ? Infinity : 200);
   const maxIters = budget.maxIters ?? Infinity;
   const root = reuseRoot ?? newNode();
@@ -189,7 +192,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
   const nodes: PuctNode[] = [];
   let iters = 0;
   const rootActs = legalActions(truth);
-  if (rootActs.length === 1) return { action: rootActs[0], value: 0, iters: 0, ms: 0, root };
+  if (rootActs.length === 1) return { action: rootActs[0], value: 0, iters: 0, ms: 0, root, child: root.edges.get(actionSemKey(truth, rootActs[0]))?.child ?? null };
   while (iters < maxIters && (iters & 15 || performance.now() - t0 < timeMs)) {
     rs.v = nextU32(rs.v);
     const g = determinize(truth, me, rs.v, budget.determinize);
@@ -197,9 +200,9 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
     let node = root;
     let value = 0;
     for (let depth = 0; ; depth++) {
+      if (g.phase === 1) { step(g, pack(AK.Mulligan, 0)); continue; } // マリガンは木に入れない
       nodes.push(node);
       if (g.winner !== -1) { value = leafValue(g, me, w, scale); break; }
-      if (g.phase === 1) { step(g, pack(AK.Mulligan, 0)); continue; } // マリガンは木に入れない(相手の番の時だけ起きる)
       const acts = legalActions(g);
       const cands = candidates(node, g, acts);
       const mine = g.active === me;
@@ -209,7 +212,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
       if (!c.e.child) {
         c.e.child = newNode();
         nodes.push(c.e.child);
-        if (g.winner === -1) rollout(g, me, oppTurn, rs);
+        if (g.winner === -1) rollout(g, me, oppTurn, truth.turn, rs);
         value = leafValue(g, me, w, scale);
         break;
       }
@@ -221,16 +224,40 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
     iters++;
   }
   // 一番訪問の多い手(今の盤面で合法なものから)
-  let bestA = rootActs[rootActs.length - 1], bestN = -1, bestV = 0;
+  let bestA = rootActs[rootActs.length - 1], bestN = -1, bestV = 0, bestE: Edge | null = null;
   for (const a of rootActs) {
     const e = root.edges.get(actionSemKey(truth, a));
-    if (e && (e.n > bestN || (e.n === bestN && e.w / Math.max(1, e.n) > bestV))) { bestN = e.n; bestA = a; bestV = e.n ? e.w / e.n : 0; }
+    if (e && (e.n > bestN || (e.n === bestN && e.w / Math.max(1, e.n) > bestV))) { bestN = e.n; bestA = a; bestV = e.n ? e.w / e.n : 0; bestE = e; }
   }
-  return { action: bestA, value: bestV, iters, ms: performance.now() - t0, root };
+  return { action: bestA, value: bestV, iters, ms: performance.now() - t0, root, child: bestE?.child ?? null };
 }
 
-/** 今打つ1手 */
+/** 今打つ1手(木を持ち越さない) */
 export function puctMove(g: GameState, budget: SearchBudget = {}): Action {
   if (g.phase === 1) return chooseMulligan(g);
   return searchPuct(g, budget).action;
+}
+
+export interface PuctBotOpts extends SearchBudget {
+  /** 1ターンの思考時間の上限(ms)。残りを手数の見込みで割って1手に配る */
+  turnMs?: number;
+}
+
+/** 同じ自分のターンの間は木を持ち越す CPU(Tree Reuse)。対局ごとに1つ作る */
+export function createPuctBot(opts: PuctBotOpts = {}) {
+  let reuse: PuctNode | null = null, turn = -1, side = -1, used = 0;
+  return (g: GameState): Action => {
+    if (g.phase === 1) return chooseMulligan(g);
+    if (g.turn !== turn || g.active !== side) { reuse = null; turn = g.turn; side = g.active; used = 0; }
+    let timeMs = opts.timeMs ?? 200;
+    if (opts.turnMs) {
+      const left = Math.max(0, opts.turnMs - used);
+      const est = Math.max(2, g.players[g.active].hand.length * 0.6);
+      timeMs = Math.min(timeMs, Math.max(Math.min(50, left), left / est));
+    }
+    const r = searchPuct(g, { ...opts, timeMs }, reuse ?? undefined);
+    used += r.ms;
+    reuse = r.child;
+    return r.action;
+  };
 }

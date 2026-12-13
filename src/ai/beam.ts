@@ -12,12 +12,16 @@ export interface BeamOpts {
   maxDepth?: number;
   weights?: EvalWeights;
   seed?: number;
+  /** 既に決定化した写しを渡す時(マリガンの評価など)。二重に determinize しない */
+  skipDeterminize?: boolean;
 }
 
 export interface BeamResult {
   actions: Action[];
   score: number;
   nodes: number;
+  /** 一番良かった手順でターンを終えた後の盤面(探索用の写し) */
+  state: GameState;
 }
 
 interface Node {
@@ -38,6 +42,8 @@ export function stateKey(g: GameState): string {
   for (let i = 0; i < g.st.length; i++) b = mix(b, g.st[i] + i);
   const p = g.players[g.active];
   a = mix(a, p.ap); a = mix(a, p.apMax); a = mix(a, p.cardsPlayed); a = mix(a, p.attacksPlayed); a = mix(a, p.deck.length);
+  // ターンをまたぐ準備(環行・ラモンナの狂気解放は前のターンの最後のスキルを拾う):順番が違えば別の盤面(Neon C0 [Q4])
+  a = mix(a, p.lastSkillDefId); a = mix(a, p.skillsPlayed); a = mix(a, p.apSpentThisTurn); a = mix(a, p.skillHistory.length ? p.skillHistory[p.skillHistory.length - 1] : 0);
   let sum = 0, xor = 0;
   for (const c of p.hand) {
     let h = 2166136261;
@@ -61,7 +67,7 @@ export function chooseTurnBeam(root: GameState, opts: BeamOpts = {}): BeamResult
   const width = opts.width ?? 16;
   const maxDepth = opts.maxDepth ?? 15;
   const w = opts.weights ?? DEFAULT_WEIGHTS;
-  const start = blind(root, opts.seed ?? (root.turn * 7919 + root.seq));
+  const start = opts.skipDeterminize ? root : blind(root, opts.seed ?? (root.turn * 7919 + root.seq));
   let nodes = 0;
   let best: Node = { g: start, actions: [], score: -Infinity };
   let frontier: Node[] = [{ g: start, actions: [], score: evaluate(start, me, w) }];
@@ -81,7 +87,7 @@ export function chooseTurnBeam(root: GameState, opts: BeamOpts = {}): BeamResult
         step(g2, a);
         nodes++;
         const acts = [...n.actions, a];
-        if (g2.winner === me) return { actions: acts, score: evaluate(g2, me, w), nodes };
+        if (g2.winner === me) return { actions: acts, score: evaluate(g2, me, w), nodes, state: g2 };
         if (g2.active !== me) { // ターンが替わった(通常は起きない)
           const sc = evaluate(g2, me, w);
           if (sc > best.score) best = { g: g2, actions: acts, score: sc };
@@ -101,7 +107,7 @@ export function chooseTurnBeam(root: GameState, opts: BeamOpts = {}): BeamResult
     if (e !== undefined) endEval(n, e);
   }
   if (!best.actions.length) best.actions = [legalActions(root).find((a) => aKind(a) === AK.EndTurn)!];
-  return { actions: best.actions, score: best.score, nodes };
+  return { actions: best.actions, score: best.score, nodes, state: best.g };
 }
 
 /** 今打つ1手(先頭)。乱数・ドローで盤面が変わるので毎手探し直す */
