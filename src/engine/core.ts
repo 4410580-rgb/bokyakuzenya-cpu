@@ -916,6 +916,18 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   checkWin(g);
 }
 
+/** 運命の札の defId を直接装備させる(一発の銃声など。死亡した覚醒体には付かない) */
+export function equipFateById(ctx: Ctx, defId: number, u: number) {
+  if (!alive(ctx.g, u)) return;
+  equipFate({ ...ctx, side: sideOf(u) }, makeCard(ctx.g, defId, -1), u, 0);
+}
+/** そのスキルを持っている生きている味方(見つからなければ -1) */
+export function ownerOfSkill(g: GameState, side: Side, defId: number): number {
+  const key = CARDS[defId].key;
+  for (const u of livingOf(g, side)) if (CHAR_LIST[g.charIds[u]].skills.includes(key)) return u;
+  return -1;
+}
+
 function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number) {
   const g = ctx.g;
   if (!alive(g, u)) {
@@ -967,14 +979,16 @@ function resolvePending(g: GameState, i: number) {
   }
   if (pd.kind === "pickCopyToDeck") {
     // コピーを山札のランダムな位置へ(唯一の種子)
+    const owner = pd.sourceUnit >= 0 ? pd.sourceUnit : ownerOfSkill(g, pd.side, defId);
     for (let k = 0; k < (pd.copies ?? 1); k++) {
-      const c = makeCard(g, defId, pd.sourceUnit);
+      const c = makeCard(g, defId, owner);
       c.costMod = pd.costMod ?? 0;
       p.deck.splice(rand(g, p.deck.length + 1), 0, c);
     }
     return;
   }
-  const c = gainCard(g, pd.side, defId, CARDS[defId].kind === "keyOrder" ? -1 : pd.sourceUnit, 0);
+  const owner = CARDS[defId].kind === "keyOrder" ? -1 : pd.sourceUnit >= 0 ? pd.sourceUnit : ownerOfSkill(g, pd.side, defId);
+  const c = gainCard(g, pd.side, defId, owner, 0);
   const d = CARDS[defId];
   if (c && pd.costZero && typeof d.cost === "number") c.costMod = -d.cost;
 }
@@ -1060,6 +1074,7 @@ function endTurn(g: GameState) {
   }
   for (const u of mine) if (alive(g, u)) gainMadness(g, u, F.TURN_END_MADNESS);
   for (const u of unitsOf(enemySide(side))) ss(g, u, S.TaisBloodGuide, 0); // 聖血の導き:「このターン中」
+  for (const u of mine) if (gs(g, u, S.CruelBowDiscard) > 0) discardWhere(ctx, side, (c) => c.owner === u); // 残忍なる一礼
   for (const u of mine) {
     if (gs(g, u, S.FullParalyze) > 0 && gs(g, u, S.Paralyze) === 0) ss(g, u, S.FullParalyze, 0);
     for (const s of EXPIRE_AT_END) ss(g, u, s as S, 0);

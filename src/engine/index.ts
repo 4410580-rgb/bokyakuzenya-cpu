@@ -7,6 +7,7 @@ import "./defs/fighter.ts";
 import "./defs/wisdom.ts";
 import "./defs/star.ts";
 import "./defs/bless.ts";
+import "./defs/keyorders.ts";
 
 export * from "./types.ts";
 export * from "./core.ts";
