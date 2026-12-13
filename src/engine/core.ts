@@ -233,12 +233,27 @@ export function cleanse(ctx: Ctx | null, g: GameState, u: number, kind: "buff" |
   if (!alive(g, u)) return 0;
   const list = kind === "buff" ? REMOVABLE_BUFFS : REMOVABLE_DEBUFFS;
   let n = 0;
-  for (const s of list) if (gs(g, u, s) > 0) { ss(g, u, s, 0); n++; }
+  for (const s of list) {
+    const v = gs(g, u, s);
+    if (v <= 0) continue;
+    if (s === S.FeatherSeed) { su(g, u, U.MaxHp, gu(g, u, U.MaxHp) - v); su(g, u, U.Hp, Math.min(gu(g, u, U.Hp), gu(g, u, U.MaxHp))); }
+    ss(g, u, s, 0); n++;
+  }
   if (kind === "debuff") {
     const f = fateActive(g, u);
     f?.fate?.onCleanse?.(ctx ?? { g, side: sideOf(u), self: u, card: null, src: SourceKind.Other }, u, n);
   }
   return n;
+}
+
+/** 羽の種:同量の最大ライフ(合計は初期最大ライフまで) */
+export function featherSeed(g: GameState, u: number, n: number): number {
+  if (!alive(g, u) || n <= 0) return 0;
+  const room = gu(g, u, U.InitMaxHp) - gs(g, u, S.FeatherSeed);
+  const v = Math.max(0, Math.min(n, room));
+  ss(g, u, S.FeatherSeed, gs(g, u, S.FeatherSeed) + v);
+  su(g, u, U.MaxHp, gu(g, u, U.MaxHp) + v);
+  return v;
 }
 
 /** 不思議な効果(中身は formulas の仮のテーブル) */
@@ -1044,6 +1059,7 @@ function endTurn(g: GameState) {
     if (k > 0 && alive(g, u)) heal({ ...ctx, self: u }, u, 12 * k);
   }
   for (const u of mine) if (alive(g, u)) gainMadness(g, u, F.TURN_END_MADNESS);
+  for (const u of unitsOf(enemySide(side))) ss(g, u, S.TaisBloodGuide, 0); // 聖血の導き:「このターン中」
   for (const u of mine) {
     if (gs(g, u, S.FullParalyze) > 0 && gs(g, u, S.Paralyze) === 0) ss(g, u, S.FullParalyze, 0);
     for (const s of EXPIRE_AT_END) ss(g, u, s as S, 0);

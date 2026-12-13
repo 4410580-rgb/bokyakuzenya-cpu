@@ -5,6 +5,8 @@ import "./defs/fates.ts";
 import "./defs/guard.ts";
 import "./defs/fighter.ts";
 import "./defs/wisdom.ts";
+import "./defs/star.ts";
+import "./defs/bless.ts";
 
 export * from "./types.ts";
 export * from "./core.ts";
