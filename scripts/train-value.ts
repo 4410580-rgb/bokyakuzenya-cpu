@@ -1,24 +1,41 @@
 // Value の学習(Neon C0 [Q3] step2):ターン終了直後の局面 → 勝ったか。L2 正則化のロジスティック回帰(Adam)。
 // 試合単位で 8:2 に分ける(同じ試合の局面は強く相関するため)。出力は src/ai/weights.ts
-// npx tsx scripts/train-value.ts [data/selfplay-v1.jsonl] [--l2 1e-3] [--epochs 30] [--write]
+// 自己対戦のログ(selfplay-log.ts の v2:actions を engine で再生して、ターン終了直後の局面を両方の視点で取り出す)
+// 最後のスキルの重みは、出現 --min 回(既定 30)未満の ID を使わず、L2 を密な特徴量の --sparse 倍(既定 8)にする(Neon C0 2往復目)
+// npx tsx scripts/train-value.ts [data/selfplay-v2*.jsonl …] [--l2 1e-3] [--epochs 30] [--write]
 import { readFileSync, writeFileSync } from "node:fs";
-import { CARDS } from "../src/engine/index.ts";
-import { DENSE_DIMS } from "../src/ai/features.ts";
+import { CARDS, newGame, step, aKind, AK, type Side } from "../src/engine/index.ts";
+import { DENSE_DIMS, denseFeatures } from "../src/ai/features.ts";
 
-const file = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "data/selfplay-v1.jsonl";
+const files: string[] = [];
+for (let i = 2; i < process.argv.length && !process.argv[i].startsWith("--"); i++) files.push(process.argv[i]);
+if (!files.length) files.push("data/selfplay-v2.jsonl");
+const file = files.join(",");
 const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i + 1]) : d; };
-const l2 = arg("--l2", 1e-3), epochs = arg("--epochs", 30), lr = arg("--lr", 0.01);
+const l2 = arg("--l2", 1e-3), epochs = arg("--epochs", 30), lr = arg("--lr", 0.01), minCount = arg("--min", 30), sparseMul = arg("--sparse", 8);
 const NC = CARDS.length;
 const DIM = DENSE_DIMS + 2 * NC; // 密 + 自分の最後のスキル + 相手の最後のスキル
 
 type Row = { x: Float32Array; ls: number; lso: number; y: number; game: number };
 const rows: Row[] = [];
-for (const l of readFileSync(file, "utf8").split("\n")) {
+for (const f of files) for (const l of readFileSync(f, "utf8").split("\n")) {
   if (!l) continue;
   const r = JSON.parse(l);
   if (r.winner !== 0 && r.winner !== 1) continue;
-  for (const q of r.rows) rows.push({ x: Float32Array.from(q.x), ls: q.ls, lso: q.lso, y: q.side === r.winner ? 1 : 0, game: r.id });
+  if (!r.actions) continue; // v1(特徴量だけの古い形)は使わない
+  const g = newGame(r.teams, r.seed, r.firstSide);
+  for (const a of r.actions as number[]) {
+    const ended = g.phase === 0 && !g.pending && aKind(a) === AK.EndTurn;
+    step(g, a);
+    if (ended && g.winner === -1) for (const side of [0, 1] as Side[]) {
+      rows.push({ x: denseFeatures(g, side), ls: g.players[side].lastSkillDefId, lso: g.players[side ^ 1].lastSkillDefId, y: side === r.winner ? 1 : 0, game: r.id + (f.includes("-b") ? 1e6 : 0) });
+    }
+  }
 }
+// 出現の少ない最後のスキルは使わない
+const cnt = new Map<number, number>();
+for (const r of rows) { cnt.set(r.ls, (cnt.get(r.ls) ?? 0) + 1); cnt.set(-r.lso - 1, (cnt.get(-r.lso - 1) ?? 0) + 1); }
+for (const r of rows) { if ((cnt.get(r.ls) ?? 0) < minCount) r.ls = 0; if ((cnt.get(-r.lso - 1) ?? 0) < minCount) r.lso = 0; }
 const isVal = (game: number) => ((game * 2654435761) >>> 0) % 10 < 2;
 const train = rows.filter((r) => !isVal(r.game)), val = rows.filter((r) => isVal(r.game));
 console.log(`局面 ${rows.length}(学習 ${train.length}・検証 ${val.length})、次元 ${DIM}`);
@@ -40,6 +57,11 @@ const loss = (set: Row[]) => {
   }
   return { L: L / set.length, acc: acc / set.length };
 };
+const brier = (set: Row[]) => {
+  let b = 0;
+  for (const r of set) { const p = 1 / (1 + Math.exp(-logit(r))); b += (p - r.y) ** 2; }
+  return b / set.length;
+};
 let t = 0;
 const B = 256, b1 = 0.9, b2 = 0.999;
 const g = new Float64Array(DIM);
@@ -59,7 +81,7 @@ for (let ep = 0; ep < epochs; ep++) {
     t++;
     const n = end - s;
     for (let i = 0; i < DIM; i++) {
-      const gi = g[i] / n + l2 * w[i];
+      const gi = g[i] / n + (i < DENSE_DIMS ? l2 : l2 * sparseMul) * w[i];
       if (gi === 0 && w[i] === 0) continue;
       m[i] = b1 * m[i] + (1 - b1) * gi; v[i] = b2 * v[i] + (1 - b2) * gi * gi;
       w[i] -= (lr * (m[i] / (1 - b1 ** t))) / (Math.sqrt(v[i] / (1 - b2 ** t)) + 1e-8);
@@ -67,7 +89,7 @@ for (let ep = 0; ep < epochs; ep++) {
   }
   if (ep % 5 === 4 || ep === epochs - 1) {
     const a = loss(train), b = loss(val);
-    console.log(`epoch ${ep + 1}: 学習 logloss ${a.L.toFixed(4)} 正解率 ${(100 * a.acc).toFixed(1)}% / 検証 logloss ${b.L.toFixed(4)} 正解率 ${(100 * b.acc).toFixed(1)}%`);
+    console.log(`epoch ${ep + 1}: 学習 logloss ${a.L.toFixed(4)} 正解率 ${(100 * a.acc).toFixed(1)}% / 検証 logloss ${b.L.toFixed(4)} Brier ${brier(val).toFixed(4)} 正解率 ${(100 * b.acc).toFixed(1)}%`);
   }
 }
 // 最後のスキルの重みの大きいもの(人が読む用)

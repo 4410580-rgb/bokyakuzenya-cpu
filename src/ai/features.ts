@@ -6,7 +6,7 @@ import { gu, gs, alive, unitsOf, enemySide, CARDS, U, S, DelayedKind, type GameS
 export const PUBLIC_ST = S.ApBorrow + 1; // = 34
 
 const SIDE_DIMS = 14 + PUBLIC_ST;
-export const DENSE_DIMS = SIDE_DIMS + 4; // 自分−相手の差 + 手番まわり
+export const DENSE_DIMS = SIDE_DIMS + 6; // 自分−相手の差 + 手番まわり + 最後のスキルのコスト(自分・相手)
 
 function sideFeat(g: GameState, side: Side, out: Float32Array) {
   // 概算のスケールで割って揃える(L2 正則化が均一に効くように)
@@ -50,6 +50,10 @@ export function denseFeatures(g: GameState, side: Side): Float32Array {
   out[SIDE_DIMS + 1] = g.firstSide === side ? 1 : 0;
   out[SIDE_DIMS + 2] = g.active === side ? 1 : 0; // 次に動くのが自分か
   out[SIDE_DIMS + 3] = 1; // バイアス
+  // 最後のスキルの基礎コスト(ターンをまたぐ準備を少ない試合でも拾う。Neon C0 2往復目 [Q3])
+  const lc = (id: number) => { const c = id ? CARDS[id]?.cost : 0; return typeof c === "number" ? c / 5 : 0; };
+  out[SIDE_DIMS + 4] = lc(g.players[side].lastSkillDefId);
+  out[SIDE_DIMS + 5] = lc(g.players[enemySide(side)].lastSkillDefId);
   return out;
 }
 

@@ -13,6 +13,7 @@ import { nextU32 } from "../engine/rng.ts";
 import { evaluate, DEFAULT_WEIGHTS, type EvalWeights } from "./eval.ts";
 import { determinize, type DeterminizeOpts } from "./belief.ts";
 import { chooseMulligan } from "./mulligan.ts";
+import { learnedWinProb, hasLearnedValue } from "./value.ts";
 
 export interface SearchBudget {
   timeMs?: number;
@@ -30,6 +31,8 @@ export interface SearchBudget {
   pwMul?: number;
   /** rollout の長さ:v2(木が相手の番に入っていれば今のターンだけ)| v1(葉が自分の番なら常に自分+相手の2ターン)。既定 v1 */
   horizon?: "v1" | "v2";
+  /** 葉の価値:hand(手組みの evaluate)| blend(0.7×学習済み+0.3×手組み。Neon C0 [Q3])。既定 hand */
+  valueModel?: "hand" | "blend";
   /** マリガン:何ターン目の終わりまで見るか(既定 1。2 は Neon C0 の M1 案) */
   mulliganTurns?: 1 | 2;
   weights?: EvalWeights;
@@ -120,10 +123,11 @@ function candidates(node: PuctNode, g: GameState, acts: Action[]): Cand[] {
   for (const a of acts) {
     const key = actionSemKey(g, a);
     let e = node.edges.get(key);
-    if (!e) { e = { key, n: 0, w: 0, logit: actionPrior(g, a), child: null }; node.edges.set(key, e); }
+    if (!e) { e = { key, n: 0, w: 0, logit: 0, child: null }; node.edges.set(key, e); }
     let dup = false;
     for (const x of out) if (x.e === e) { dup = true; break; } // 同じ意味の手は1本
-    if (!dup) out.push({ a, e, p: 0 });
+    // actionPrior は盤面しだい(決定化ごとに変わる)なので、毎反復その盤面で計算する(Neon C0 2往復目)
+    if (!dup) { e.logit = actionPrior(g, a); out.push({ a, e, p: 0 }); }
   }
   let mx = -Infinity;
   for (const c of out) if (c.e.logit > mx) mx = c.e.logit;
@@ -218,11 +222,14 @@ function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, ext
   }
 }
 
+let blendValue = false;
 function leafValue(g: GameState, me: Side, w: EvalWeights, scale: number): number {
   if (g.winner === me) return 1;
   if (g.winner === 2) return 0;
   if (g.winner !== -1) return -1;
-  return Math.tanh(evaluate(g, me, w) / scale);
+  const h = Math.tanh(evaluate(g, me, w) / scale);
+  if (!blendValue) return h;
+  return 0.7 * (2 * learnedWinProb(g, me) - 1) + 0.3 * h;
 }
 
 export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoot?: PuctNode): SearchResult {
@@ -230,6 +237,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
   const me = truth.active as Side;
   // 既定は v1 の値(Neon C0 の値はミラー 60〜100試合で v1 を上回らなかった:handoff 07:2x)
   const sel: SelOpts = { cPuct: budget.cPuct ?? 1.4, fpuR: budget.fpuReduction === undefined ? null : budget.fpuReduction, pwBase: budget.pwBase ?? 6, pwMul: budget.pwMul ?? 2 };
+  blendValue = budget.valueModel === "blend" && hasLearnedValue;
   const soft = (budget.rolloutMode ?? "softmax") === "softmax";
   const oppTurn = budget.rolloutOppTurn ?? true;
   const w = budget.weights ?? DEFAULT_WEIGHTS;
@@ -291,23 +299,40 @@ export function puctMove(g: GameState, budget: SearchBudget = {}): Action {
 export interface PuctBotOpts extends SearchBudget {
   /** 1ターンの思考時間の上限(ms)。残りを手数の見込みで割って1手に配る */
   turnMs?: number;
+  /** 自己対戦のログ用:通算ターンがこれ以下の間は、ルートの訪問数に比例して手を選ぶ(展開の偏りを防ぐ。Neon C0 2往復目 [Q3]) */
+  sampleTurns?: number;
 }
 
 /** 同じ自分のターンの間は木を持ち越す CPU(Tree Reuse)。対局ごとに1つ作る */
 export function createPuctBot(opts: PuctBotOpts = {}) {
   let reuse: PuctNode | null = null, turn = -1, side = -1, used = 0;
+  const rs = { v: ((opts.seed ?? 12345) * 2654435761) >>> 0 || 1 };
   return (g: GameState): Action => {
     if (g.phase === 1) return chooseMulligan(g, { turns: opts.mulliganTurns ?? 1 });
     if (g.turn !== turn || g.active !== side) { reuse = null; turn = g.turn; side = g.active; used = 0; }
-    let timeMs = opts.timeMs ?? 200;
+    let timeMs = opts.timeMs ?? (opts.maxIters ? Infinity : 200);
     if (opts.turnMs) {
       const left = Math.max(0, opts.turnMs - used);
       const est = Math.max(2, g.players[g.active].hand.length * 0.6);
       timeMs = Math.min(timeMs, Math.max(Math.min(50, left), left / est));
+      if (!Number.isFinite(timeMs)) timeMs = 200;
     }
     const r = searchPuct(g, { ...opts, timeMs }, reuse ?? undefined);
     used += r.ms;
     reuse = r.child;
+    if (opts.sampleTurns && g.turn <= opts.sampleTurns && r.iters > 0) {
+      const acts = legalActions(g);
+      const ns = acts.map((a) => r.root.edges.get(actionSemKey(g, a))?.n ?? 0);
+      const tot = ns.reduce((x, y) => x + y, 0);
+      if (tot > 0) {
+        rs.v = nextU32(rs.v);
+        let x = ((rs.v >>> 0) / 4294967296) * tot;
+        for (let i = 0; i < acts.length; i++) {
+          x -= ns[i];
+          if (x < 0) { reuse = r.root.edges.get(actionSemKey(g, acts[i]))?.child ?? null; return acts[i]; }
+        }
+      }
+    }
     return r.action;
   };
 }
