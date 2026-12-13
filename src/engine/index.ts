@@ -8,6 +8,7 @@ import "./defs/wisdom.ts";
 import "./defs/star.ts";
 import "./defs/bless.ts";
 import "./defs/keyorders.ts";
+import "./defs/fates2.ts";
 
 export * from "./types.ts";
 export * from "./core.ts";

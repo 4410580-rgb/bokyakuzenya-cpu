@@ -4,7 +4,7 @@ import { card, cardId, keyOrderIds, fateIds, CARDS, CHAR_LIST } from "../registr
 import {
   hit, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive, livingOf, heal, addShield, DK, gainCard,
   cleanse, behind, rand, discardWhere, addDelayed, registerDelayed, revive, applyMystery, makeCard, addToDeckRandom,
-  equipFateById, ownerOfSkill, effCost, unitsOf,
+  equipFateById, ownerOfSkill, effCost, unitsOf, pushHand,
 } from "../core.ts";
 
 const enemies = (ctx: Ctx) => livingOf(ctx.g, enemySide(ctx.side));
@@ -143,7 +143,7 @@ KO("霧の彼方より", "ランダムな味方の「攻撃」3枚を山札へ�
   for (let i = 0; i < 3; i++) addToDeckRandom(ctx.g, ctx.side, makeCard(ctx.g, cardId("攻撃"), al[rand(ctx.g, al.length)]));
   const deck = p(ctx).deck;
   for (let i = deck.length - 1; i >= 0; i--) {
-    if (CARDS[deck[i].defId].kind === "attack") { const [c] = deck.splice(i, 1); if (p(ctx).hand.length < 10) p(ctx).hand.push(c); break; }
+    if (CARDS[deck[i].defId].kind === "attack") { if (pushHand(ctx.g, ctx.side, deck[i])) deck.splice(i, 1); break; }
   }
 });
 KO("不滅の雷光", "味方全員にバリア1", "none", (ctx) => { for (const u of allies(ctx)) applyStatus(ctx.g, u, S.Barrier, 1); });

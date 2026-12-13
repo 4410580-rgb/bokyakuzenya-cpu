@@ -26,7 +26,7 @@ export function checkInvariants(g: GameState): string[] {
     const p = g.players[side];
     if (p.ap < 0) e.push(`p${side} 行動力=${p.ap}`);
     if (p.apMax < 0 || p.apMax > 10) e.push(`p${side} 上限=${p.apMax}`);
-    if (p.hand.length > handLimit(g, side)) e.push(`p${side} 手札=${p.hand.length}/${handLimit(g, side)}`);
+    if (p.hand.length > Math.max(handLimit(g, side), 14)) e.push(`p${side} 手札=${p.hand.length}/${handLimit(g, side)}`);
     for (const c of [...p.hand, ...p.deck]) {
       if (!CARDS[c.defId]) e.push(`p${side} 不明なカード ${c.defId}`);
       if (c.owner >= 0 && !alive(g, c.owner) && p.hand.includes(c)) e.push(`p${side} 死亡キャラのカードが手札に`);

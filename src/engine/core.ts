@@ -684,6 +684,14 @@ export function gainCard(g: GameState, side: Side, defId: number, owner: number,
   return c;
 }
 
+/** 実カードを手札へ(上限なら入らず false) */
+export function pushHand(g: GameState, side: Side, c: CardInst): boolean {
+  const p = g.players[side];
+  if (p.hand.length >= handLimit(g, side)) return false;
+  p.hand.push(c);
+  return true;
+}
+
 export function addToDeckRandom(g: GameState, side: Side, c: CardInst) {
   const p = g.players[side];
   p.deck.splice(rand(g, p.deck.length + 1), 0, c);
@@ -936,6 +944,8 @@ function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number) {
     g.players[ctx.side].ap += cost;
     return;
   }
+  const pi = CARDS[c.defId].fate?.playInstead;
+  if (pi && pi(ctx, u, cost)) return;
   // 罪の印は運命の札を付けた時にも発動(ユーザー)
   const sin = gs(g, u, S.SinMark);
   if (sin > 0) { tickDamage(ctx, u, sin); if (!alive(g, u)) return; }

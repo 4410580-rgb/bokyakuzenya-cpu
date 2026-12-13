@@ -251,6 +251,8 @@ export interface FateHooks {
   onAllyRevive?: (ctx: Ctx, owner: number, revived: number) => void;
   /** 手札上限の増減(記憶螺旋 +2 など) */
   handLimit?: number;
+  /** 装備の代わりに別のことをする(旅の荷物)。true なら装備しない */
+  playInstead?: (ctx: Ctx, target: number, cost: number) => boolean;
 }
 
 export const enum Aspect {
