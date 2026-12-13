@@ -22,6 +22,13 @@ export interface SearchBudget {
   rolloutOppTurn?: boolean; // 既定 true
   /** 案A:相手の番の後、自分の番の初めに狂気解放・遅延効果があればその番も rollout(既定 false。計測してから既定を決める) */
   rolloutExtend?: boolean;
+  /** rollout の方策:greedy(85% 最善・15% 次点)| softmax(actionPrior×2 の softmax。v1)。既定 greedy */
+  rolloutMode?: "greedy" | "softmax";
+  /** 未訪問の手の Q:親の平均からいくつ引くか。null なら 0 固定(v1)。既定 0.2 */
+  fpuReduction?: number | null;
+  /** Progressive Widening:K = base + mul·√N(既定 4・1.5。v1 は 6・2) */
+  pwBase?: number;
+  pwMul?: number;
   weights?: EvalWeights;
   seed?: number;
   determinize?: DeterminizeOpts;
@@ -123,15 +130,17 @@ function candidates(node: PuctNode, g: GameState, acts: Action[]): Cand[] {
   return out;
 }
 
-function select(node: PuctNode, cands: Cand[], mine: boolean, cPuct: number): Cand {
+interface SelOpts { cPuct: number; fpuR: number | null; pwBase: number; pwMul: number; }
+function select(node: PuctNode, cands: Cand[], mine: boolean, o: SelOpts): Cand {
+  const cPuct = o.cPuct;
   // Progressive Widening:P の上位 K 本
-  const K = Math.min(cands.length, 4 + Math.floor(1.5 * Math.sqrt(node.n)));
+  const K = Math.min(cands.length, o.pwBase + Math.floor(o.pwMul * Math.sqrt(node.n)));
   let pool = cands;
   if (K < cands.length) pool = cands.slice().sort((x, y) => y.p - x.p).slice(0, K);
   let sumN = 0, sumW = 0;
   for (const c of pool) { sumN += c.e.n; sumW += c.e.w; }
   const parentQ = sumN > 0 ? (mine ? sumW / sumN : -sumW / sumN) : 0;
-  const fpu = sumN > 0 ? parentQ - 0.2 : 0;
+  const fpu = sumN > 0 && o.fpuR !== null ? parentQ - o.fpuR : 0;
   const sqrtN = Math.sqrt(Math.max(1, sumN));
   let best = pool[0], bestS = -Infinity;
   for (const c of pool) {
@@ -144,6 +153,24 @@ function select(node: PuctNode, cands: Cand[], mine: boolean, cPuct: number): Ca
 }
 
 // ---------- rollout ----------
+function softmaxInto(xs: number[]): void {
+  let mx = -Infinity;
+  for (const x of xs) if (x > mx) mx = x;
+  let sum = 0;
+  for (let i = 0; i < xs.length; i++) { xs[i] = Math.exp(xs[i] - mx); sum += xs[i]; }
+  for (let i = 0; i < xs.length; i++) xs[i] /= sum;
+}
+
+function rolloutPickSoftmax(g: GameState, acts: Action[], rs: { v: number }): Action {
+  if (acts.length === 1) return acts[0];
+  const ls = acts.map((a) => actionPrior(g, a) * 2);
+  softmaxInto(ls);
+  rs.v = nextU32(rs.v);
+  let r = (rs.v >>> 0) / 4294967296;
+  for (let i = 0; i < acts.length; i++) { r -= ls[i]; if (r <= 0) return acts[i]; }
+  return acts[acts.length - 1];
+}
+
 function rolloutPick(g: GameState, acts: Action[], rs: { v: number }): Action {
   // 貪欲(85% 最善・15% 次点)。他に打てる手があれば行動力を残して終わらない(Neon C0 [Q2])
   if (acts.length === 1) return acts[0];
@@ -167,7 +194,7 @@ function burstReady(g: GameState, me: Side): boolean {
   return false;
 }
 
-function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, extend: boolean, rs: { v: number }): void {
+function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, extend: boolean, soft: boolean, rs: { v: number }): void {
   // 今のターンの終わりまで。木がまだ相手の番に入っていない(ルートと同じ自分のターン)なら相手の1ターンも。
   // extend:相手の番が終わって自分の番の初めに狂気解放・遅延効果があれば、その自分の番も(ターンをまたぐ準備の帰結を見る)
   const two = g.active === me && oppTurn && g.turn <= rootTurn;
@@ -177,7 +204,7 @@ function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, ext
   for (let k = 0; k < 180 && g.winner === -1; k++) {
     if (g.phase === 1) { step(g, pack(AK.Mulligan, 0)); continue; }
     const acts = legalActions(g);
-    step(g, rolloutPick(g, acts, rs));
+    step(g, soft ? rolloutPickSoftmax(g, acts, rs) : rolloutPick(g, acts, rs));
     if (g.active !== lastActive) {
       lastActive = g.active;
       if (--turnsLeft <= 0) {
@@ -198,7 +225,8 @@ function leafValue(g: GameState, me: Side, w: EvalWeights, scale: number): numbe
 export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoot?: PuctNode): SearchResult {
   const t0 = performance.now();
   const me = truth.active as Side;
-  const cPuct = budget.cPuct ?? 1.1;
+  const sel: SelOpts = { cPuct: budget.cPuct ?? 1.1, fpuR: budget.fpuReduction === undefined ? 0.2 : budget.fpuReduction, pwBase: budget.pwBase ?? 4, pwMul: budget.pwMul ?? 1.5 };
+  const soft = budget.rolloutMode === "softmax";
   const oppTurn = budget.rolloutOppTurn ?? true;
   const w = budget.weights ?? DEFAULT_WEIGHTS;
   const scale = budget.valueScale ?? 450;
@@ -224,13 +252,13 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
       const acts = legalActions(g);
       const cands = candidates(node, g, acts);
       const mine = g.active === me;
-      const c = select(node, cands, mine, cPuct);
+      const c = select(node, cands, mine, sel);
       path.push(c.e);
       step(g, c.a);
       if (!c.e.child) {
         c.e.child = newNode();
         nodes.push(c.e.child);
-        if (g.winner === -1) rollout(g, me, oppTurn, truth.turn, budget.rolloutExtend ?? false, rs);
+        if (g.winner === -1) rollout(g, me, oppTurn, truth.turn, budget.rolloutExtend ?? false, soft, rs);
         value = leafValue(g, me, w, scale);
         break;
       }

@@ -6,21 +6,37 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { newGame, step, type GameState, type Action, type Team, type Side } from "../src/engine/index.ts";
 import { beamMove } from "../src/ai/beam.ts";
-import { createPuctBot } from "../src/ai/puct.ts";
+import { createPuctBot, puctMove as puctMoveNew } from "../src/ai/puct.ts";
+import { puctMove as puctMoveV1 } from "../src/ai/puct_v1.ts";
+import { beamMove as beamMoveV1 } from "../src/ai/beam_v1.ts";
 import { chooseMulligan } from "../src/ai/mulligan.ts";
 import { randomTeam } from "../src/verify/teams.ts";
 
 const [mode, nPairsS, startS, aSpec, bSpec] = process.argv.slice(2);
 const nPairs = Number(nPairsS), start = Number(startS);
 const outIdx = process.argv.indexOf("--out");
-const out = outIdx > 0 ? process.argv[outIdx + 1] : `data/bench-${mode}-${aSpec}-${bSpec}.jsonl`.replace(/:/g, "");
+const out = outIdx > 0 ? process.argv[outIdx + 1] : `data/bench-${mode}-${aSpec}-${bSpec}.jsonl`.replace(/[:=,/]/g, "");
 
 type Bot = (g: GameState) => Action;
 /** 対局ごとに作り直す(PUCT は同じターンの間だけ木を持ち越す) */
 function bot(spec: string): Bot {
   const [k, v, t] = spec.split(":");
   if (k === "puct") return createPuctBot({ timeMs: Number(v), turnMs: t ? Number(t) : undefined });
+  if (k === "pucto") { // 調べる用:puct:<ms>:<key=val,...>(rollout=softmax・fpu=none|数・pw=base/mul・c=cPuct・scale=・reuse=0)
+    const o: Record<string, string> = Object.fromEntries((t ?? "").split(",").filter(Boolean).map((x) => x.split("=")));
+    const opts = {
+      timeMs: Number(v),
+      rolloutMode: (o.rollout as "greedy" | "softmax") ?? undefined,
+      fpuReduction: o.fpu === undefined ? undefined : o.fpu === "none" ? null : Number(o.fpu),
+      pwBase: o.pw ? Number(o.pw.split("/")[0]) : undefined, pwMul: o.pw ? Number(o.pw.split("/")[1]) : undefined,
+      cPuct: o.c ? Number(o.c) : undefined, valueScale: o.scale ? Number(o.scale) : undefined,
+    };
+    if (o.reuse === "0") return (g) => puctMoveNew(g, opts);
+    return createPuctBot(opts);
+  }
   if (k === "puctx") return createPuctBot({ timeMs: Number(v), turnMs: t ? Number(t) : undefined, rolloutExtend: true }); // Q4 案A
+  if (k === "puct1") return (g) => puctMoveV1(g, { timeMs: Number(v) }); // 比べる用の v1
+  if (k === "beam1") return (g) => beamMoveV1(g, { width: Number(v) }); // 比べる用の v1
   if (k === "beam") return (g) => beamMove(g, { width: Number(v) });
   if (k === "beamm") return (g) => (g.phase === 1 ? chooseMulligan(g) : beamMove(g, { width: Number(v) }));
   throw new Error(spec);
