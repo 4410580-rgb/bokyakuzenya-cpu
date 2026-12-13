@@ -286,7 +286,8 @@ function renderMulligan() {
   m.hidden = false;
 }
 
-function render() {
+/** keepHand:手札の DOM を作り直さず、選択の見た目だけ変える(押した指の起点の要素を消さない) */
+function render(keepHand = false) {
   fit();
   renderMulligan();
   const me = viewSide, op = (me ^ 1) as Side;
@@ -319,7 +320,13 @@ function render() {
   $("meDeck").innerHTML = `<small>山札</small>${pm.deck.length}`;
   $("turnInfo").textContent = `ターン${g.turn}`;
   const n = pm.hand.length;
-  $("hand").innerHTML = g.phase === 1 ? "" : pm.hand.map((c, i) => {
+  if (keepHand) {
+    for (const el of document.querySelectorAll<HTMLElement>("#hand .card[data-i]")) {
+      const i = Number(el.dataset.i), p = handPos(i, n), on = sel === i && human;
+      el.classList.toggle("sel", on);
+      el.style.top = `${p.top - (on ? 30 : 0)}px`;
+    }
+  } else $("hand").innerHTML = g.phase === 1 ? "" : pm.hand.map((c, i) => {
     const p = handPos(i, n);
     const on = sel === i && human;
     const cls = (human && !g.pending && playable.has(i) ? "" : " no") + (on ? " sel" : "");
@@ -420,7 +427,8 @@ document.addEventListener("pointerdown", (e) => {
   if (!el || !g || !canAct() || g.pending) return;
   const i = Number(el.dataset.i);
   drag = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, moved: false, wasSel: sel === i };
-  if (sel !== i) { sel = i; selChoice = null; dropTarget = -1; render(); } // 使えないカードも選んで効果文を出す(発動はしない)
+  try { el.setPointerCapture(e.pointerId); } catch { /* 取れなくても動く */ }
+  if (sel !== i) { sel = i; selChoice = null; dropTarget = -1; render(true); } // 使えないカードも選んで効果文を出す(発動はしない)
   showPreview(i, toStage(e.clientX, e.clientY)[0]); // 押している間は大きいカード(実機と同じ)
 });
 document.addEventListener("pointermove", (e) => {
