@@ -6,6 +6,7 @@ import {
 } from "./types.ts";
 import { CARDS, CHARS, CHAR_LIST, CHAR_INDEX, cardId } from "./registry.ts";
 import { STATUS, EXPIRE_AT_END, EXPIRE_AT_START, REMOVABLE_BUFFS, REMOVABLE_DEBUFFS } from "./rules/statusTable.ts";
+export const REMOVABLE_BUFFS_LIST = REMOVABLE_BUFFS as S[];
 import * as F from "./rules/formulas.ts";
 import { nextU32 } from "./rng.ts";
 
@@ -1002,6 +1003,10 @@ function startTurn(g: GameState) {
     if (g.winner !== -1) return;
   }
   if (p.turnsTaken > 1) draw(g, side, 5);
+  for (const h of p.hand.slice()) {
+    const od = CARDS[h.origDefId];
+    if (od.retain && od.retainTurnStart) od.retainTurnStart({ ...ctx, self: h.owner }, h);
+  }
 }
 
 export const MAX_TURNS = 200;

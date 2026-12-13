@@ -206,6 +206,8 @@ export interface CardDef {
   retainAfterPlay?: (ctx: Ctx, self: CardInst, played: CardInst) => void;
   /** 保有:手札にある時、自分のターン終了時 */
   retainTurnEnd?: (ctx: Ctx, self: CardInst) => void;
+  /** 保有:手札にある時、自分のターン開始時(ドローの後) */
+  retainTurnStart?: (ctx: Ctx, self: CardInst) => void;
   /** 運命の札の hook(装備時に働く) */
   fate?: FateHooks;
 }

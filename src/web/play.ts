@@ -35,7 +35,7 @@ function cpuTick() {
 
 const charOf = (u: number) => CHAR_LIST[g.charIds[u]];
 const unitName = (u: number) => `${SIDE_NAME[u >> 2]}・${charOf(u).name}`;
-const textOf = (defId: number) => CARD_TEXT[CARDS[defId].key] ?? "";
+const textOf = (defId: number) => CARD_TEXT[CARDS[defId].key] ?? CARDS[defId].text ?? "";
 
 // ---------- 画面の拡大縮小(縦持ちなら90度回す) ----------
 function fit() {
@@ -83,7 +83,7 @@ function describe(a: Action): string {
 
 function bannerFor(a: Action): { name: string; text: string } | null {
   const k = aKind(a);
-  if (k === AK.Burst) { const ch = charOf(aIndex(a)); return { name: `${ch.name} の狂気解放`, text: BURST_TEXT[ch.key] ?? "" }; }
+  if (k === AK.Burst) { const ch = charOf(aIndex(a)); return { name: `${ch.name} の狂気解放`, text: BURST_TEXT[ch.key] ?? ch.burst.text ?? "" }; }
   if (k === AK.PlayCard) { const c = g.players[g.active].hand[aIndex(a)]; return { name: CARDS[c.defId].name, text: textOf(c.defId) }; }
   return null;
 }
