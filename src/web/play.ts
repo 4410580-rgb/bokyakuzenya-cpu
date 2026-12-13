@@ -7,7 +7,7 @@
 //  離さずにタップ → 選んだまま。対象の輪をタップで使う/対象なしはもう一度タップ/対象ありはもう一度タップでやめる/空いている所のタップでやめる
 //  「解放」が光っているキャラをタップ → 狂気解放を選ぶ(対象なしはもう一度タップ)
 import {
-  S, newGame, legalActions, step, cloneGame, gu, gs, alive, effCost, handLimit, U, CARDS, CHAR_LIST,
+  S, isAttackCard, newGame, legalActions, step, cloneGame, gu, gs, alive, effCost, handLimit, U, CARDS, CHAR_LIST,
   aKind, aIndex, aTarget, aChoice, AK, pack, type GameState, type Action, type Team, type Side,
 } from "../engine/index.ts";
 import { STATUS, Kind, Expire } from "../engine/rules/statusTable.ts";
@@ -36,7 +36,7 @@ let choiceOpen = false; // 選択肢つきカードの選択のモーダルを�
 let peek: number | null = null; // 使えないカード・相手の番に押して読んでいる手札
 let pickSel: number | null = null; // 山札から選ぶ等のモーダルで選んでいる手(確認で決める)
 let pickHidden = false; // モーダルの「カードを隠す」で盤面を見ている
-let tipShown = false, tipTimer = 0; // 長押しの状態説明
+let tipTimer = 0; // 手札を押し続けた時の状態説明
 let fresh = new Set<number>(); // 今の行動で手札に入ったカードの uid(入ってくる動き)
 let pops: { u: number; text: string; cls: string }[] = [];
 let played: { name: string; text: string; c: string }[] = [];
@@ -86,7 +86,7 @@ function glossary(text: string): { k: string; v: string; cls: string }[] {
   for (const k of Object.keys(GLOSS)) if (text.includes(k)) add(k, GLOSS[k], k === "昏睡" ? "d" : "b");
   STATUS_LABEL.forEach((lab, s) => {
     if (!lab || /^ロータン/.test(lab) || seen.has(lab)) return;
-    if (lab.length < 2 ? !new RegExp(`${lab}[+＋]`).test(text) : !text.includes(lab)) return;
+    if (lab.length < 2 ? !new RegExp(`([0-9０-９+＋]|^)${lab}|${lab}[+＋]|${lab}を付与`).test(text) : !text.includes(lab)) return; // 1文字(毒・力)は「6毒」「力+1」「毒を付与」の形だけ
     const m = STATUS[s];
     if (!m) return;
     const kind = m.kind === Kind.Buff ? "バフ" : m.kind === Kind.Debuff ? "デバフ" : "状態";
@@ -95,12 +95,13 @@ function glossary(text: string): { k: string; v: string; cls: string }[] {
   });
   return out;
 }
-function showTip(text: string, x: number, y: number) {
+/** カード(left〜left+w)の横に状態説明。右に入らない時は左に出す */
+function showTip(text: string, left: number, w: number, y: number) {
   const items = glossary(text);
   const t = $("tip");
   if (!items.length) { t.hidden = true; return; }
   t.innerHTML = `<h4>状態説明</h4>` + items.map((i) => `<p><b class="${i.cls}">${esc(i.k)}</b>${esc(i.v)}</p>`).join("");
-  t.style.left = `${Math.min(x, 1920 - 470)}px`; t.style.top = `${y}px`;
+  t.style.left = `${left + w + 12 + 460 > 1920 ? Math.max(0, left - 472) : left + w + 12}px`; t.style.top = `${y}px`;
   t.hidden = false;
 }
 const hideTip = () => { $("tip").hidden = true; };
@@ -189,9 +190,9 @@ function act(a: Action) {
   const before: number[] = [];
   for (let u = 0; u < 8; u++) before.push(gu(g, u, U.Hp), gu(g, u, U.Shield), gu(g, u, U.Alive), gu(g, u, U.Madness));
   const phaseBefore = g.phase, turnBefore = g.turn, activeBefore = g.active;
-  const deckBefore = g.players[g.active].deck.length;
-  const actorU = k === AK.Burst ? aIndex(a) : k === AK.PlayCard ? g.players[g.active].hand[aIndex(a)].owner : k === AK.Pending ? g.pending?.sourceUnit ?? -1 : -1;
-  const uidsBefore = new Set(g.players[viewSide].hand.map((c) => c.uid));
+  const actorU = k === AK.Burst ? aIndex(a) : k === AK.PlayCard ? g.players[g.active].hand[aIndex(a)].owner : -1;
+  const uidsBefore = new Set([...g.players[0].hand, ...g.players[1].hand].map((c) => c.uid));
+  const deckUids = new Set(g.players[g.active].deck.map((c) => c.uid));
   history.push(cloneGame(g));
   if (history.length > 300) history.shift();
   step(g, a);
@@ -209,11 +210,14 @@ function act(a: Action) {
     if (parts.length) ch.push(`${unitName(u)} ${parts.join(" ")}`);
   }
   log.unshift(line + (ch.length ? `:${ch.join("、")}` : ""));
-  // 効果で引いた枚数(ターンの始めのドローは除く)を使ったキャラの上に「+N ドロー」
-  const drawn = g.turn === turnBefore && g.active === activeBefore ? deckBefore - g.players[activeBefore].deck.length : 0;
-  if (drawn > 0 && actorU >= 0) pops.push({ u: actorU, text: `+${drawn} ドロー`, cls: "draw" });
-  fresh = new Set(g.players[viewSide].hand.filter((c) => !uidsBefore.has(c.uid)).map((c) => c.uid));
-  pickSel = null; pickHidden = false;
+  // 効果で山札から引いた枚数(ターンの始めのドロー・山札から選んで加える選択は除く)を「+N ドロー」。キーオーダーは前列の味方の上
+  if (g.turn === turnBefore && g.active === activeBefore && (k === AK.PlayCard || k === AK.Burst)) {
+    const drawn = g.players[activeBefore].hand.filter((c) => deckUids.has(c.uid)).length;
+    let at = actorU >= 0 && alive(g, actorU) ? actorU : -1;
+    for (let s2 = 0; at < 0 && s2 < 4; s2++) if (alive(g, activeBefore * 4 + s2)) at = activeBefore * 4 + s2;
+    if (drawn > 0 && at >= 0) pops.push({ u: at, text: `+${drawn} ドロー`, cls: "draw" });
+  }
+  fresh = new Set([...g.players[0].hand, ...g.players[1].hand].filter((c) => !uidsBefore.has(c.uid)).map((c) => c.uid));
   if (g.turn !== turnBefore) {
     played = [];
     log.unshift(`── ターン${g.turn}(${SIDE[g.active]} の番)`);
@@ -230,10 +234,11 @@ function act(a: Action) {
   clearTimeout(flipTimer);
   if (want !== viewSide) {
     if (phaseBefore === 1 || g.phase === 1) viewSide = want;
-    else flipTimer = setTimeout(() => { viewSide = wantSide(); pops = []; render(); }, 800) as unknown as number;
+    else flipTimer = setTimeout(() => { viewSide = wantSide(); pops = []; render(); fresh = new Set(); }, 800) as unknown as number; // 新しい番の側の引いたカードも入ってくる動き
   }
   render();
-  pops = []; fresh = new Set(); // ダメージ表示・手札に入る動きは1回だけ(他の再描画で出し直さない)
+  pops = []; // ダメージ表示は1回だけ(他の再描画で出し直さない)
+  if (viewSide === wantSide()) fresh = new Set(); // 手札に入る動きも1回だけ(左右を入れ替える時は入れ替えの後まで残す)
 }
 
 function undo() {
@@ -265,7 +270,8 @@ function needsChoice(): boolean {
   if (sel === null || sel < 0 || selChoice !== null) return false;
   return !!CARDS[g.players[g.active].hand[sel].defId].choiceLabels && new Set(selActs().map(aChoice)).size > 1;
 }
-function clearSel() { sel = null; selChoice = null; dropTarget = -1; choiceOpen = false; }
+/** 選択・モーダルの選択・状態説明をまとめて戻す */
+function clearSel() { sel = null; selChoice = null; dropTarget = -1; choiceOpen = false; pickSel = null; pickHidden = false; clearTimeout(tipTimer); hideTip(); }
 const usableCard = (i: number) => canAct() && !g.pending && legalActions(g).some((a) => aKind(a) === AK.PlayCard && aIndex(a) === i);
 
 // ---------- 描画 ----------
@@ -335,7 +341,7 @@ function renderBanner() {
   const pc = peek !== null ? g.players[viewSide].hand[peek] : undefined;
   if (pc) { // 押して読んでいる(使えない・相手の番)
     const c = pc;
-    html = `<b class="mc">${esc(CARDS[c.defId].name)}</b><span>${esc(textOf(c.defId))}</span><em>${!canAct() ? "相手の番" : locked(c.owner) ? `${esc(charOf(c.owner).name)}が行動できない(${gs(g, c.owner, S.Coma) ? "昏睡" : "極上の睡眠"})` : "今は使えません"}</em>`;
+    html = `<b class="mc">${esc(CARDS[c.defId].name)}</b><span>${esc(textOf(c.defId))}</span><em>${!canAct() ? "相手の番" : g.pending ? "カードを選んでいる途中" : locked(c.owner) ? `${esc(charOf(c.owner).name)}が行動できない(${gs(g, c.owner, S.Coma) ? "昏睡" : "極上の睡眠"})` : c.owner >= 0 && isAttackCard(CARDS[c.defId]) && gs(g, c.owner, S.Paralyze) > 0 ? `${esc(charOf(c.owner).name)}が麻痺で「攻撃」を使えない` : "今は使えません"}</em>`;
   }
   if (!html && note && Date.now() < noteUntil) html = note;
   if (!html && g.winner !== -1) html = `<b class="mc">${g.winner === 2 ? "引き分け" : `${SIDE[g.winner]} の勝ち`}</b><span>設定から新しい対戦</span>`;
@@ -377,6 +383,20 @@ function syncSel() {
     el.classList.remove("hov");
   }
   renderBanner();
+}
+
+/** 選択のモーダルの見た目だけ変える(金枠・確認・隠す・状態説明)。盤面は作り直さない */
+function syncPick() {
+  const pick = $("pick");
+  pick.classList.toggle("hid", pickHidden);
+  for (const el of pick.querySelectorAll<HTMLElement>(".optc[data-a]")) el.classList.toggle("on", Number(el.dataset.a) === pickSel);
+  const ok = document.getElementById("pickOk") as HTMLButtonElement | null;
+  if (ok) ok.disabled = pickSel === null;
+  const hb = document.querySelector("#pickHide span");
+  if (hb) hb.textContent = pickHidden ? "カードを表示" : "カードを隠す";
+  const on = pick.querySelector<HTMLElement>(".optc.on");
+  if (on && !pickHidden) { const row = on.parentElement as HTMLElement; showTip(textOf(Number(on.dataset.id)), row.offsetLeft + on.offsetLeft, on.offsetWidth, row.offsetTop + on.offsetTop); }
+  else hideTip();
 }
 
 function renderMulligan() {
@@ -446,6 +466,7 @@ function render() {
   }
   pick.innerHTML = ov;
   pick.hidden = !ov;
+  if (g.pending && human) syncPick();
   $("log").innerHTML = `<li><button id="logClose" class="btn">閉じる</button></li>` + log.slice(0, 200).map((l) => `<li>${esc(l)}</li>`).join("");
   syncSel();
   cpuTick();
@@ -477,9 +498,9 @@ document.addEventListener("click", (e) => {
   if (!canAct()) { if (el.dataset.u !== undefined) showNote(unitInfo(Number(el.dataset.u)), 4000, true); return; }
   if (id === "end") return act(legalActions(g).find((a) => aKind(a) === AK.EndTurn)!);
   if (id === "cancel") { clearSel(); return render(); }
-  if (el.dataset.a) { if (tipShown) { tipShown = false; return; } pickSel = Number(el.dataset.a); return render(); } // 選ぶだけ(金枠)
-  if (id === "pickOk" && pickSel !== null) return act(pickSel);
-  if (id === "pickHide") { pickHidden = !pickHidden; return render(); }
+  if (el.dataset.a) { pickSel = Number(el.dataset.a); return syncPick(); } // 選ぶだけ(金枠)。横に状態説明(実機と同じ)
+  if (id === "pickOk") { if (pickSel !== null && legalActions(g).includes(pickSel)) act(pickSel); return; }
+  if (id === "pickHide") { pickHidden = !pickHidden; return syncPick(); }
   if (el.dataset.c) {
     selChoice = Number(el.dataset.c); choiceOpen = false;
     const dt = dropTarget; dropTarget = -1;
@@ -552,7 +573,7 @@ document.addEventListener("pointerdown", (e) => {
   if (e.isPrimary) swallowAt = 0; // 新しく押した:この後の click は本物
   if (!e.isPrimary || drag) return;
   const el = (e.target as HTMLElement).closest("#hand .card[data-i]") as HTMLElement | null;
-  if (!el || !g || g.phase === 1 || !$("pick").hidden) return;
+  if (!el || !g || g.phase === 1 || (!$("pick").hidden && !pickHidden)) return; // カードを隠して盤面を見ている間は手札を押して読める
   const i = Number(el.dataset.i);
   try { $("stage").setPointerCapture(e.pointerId); } catch { /* 取れなくても動く */ }
   const usable = usableCard(i);
@@ -569,7 +590,7 @@ document.addEventListener("pointerdown", (e) => {
   placeFloat(sx, sy, true); // 押している間は大きいカード(実機と同じ)
   clearTimeout(tipTimer);
   const f = $("float"), defId = g.players[viewSide].hand[i].defId;
-  tipTimer = setTimeout(() => showTip(textOf(defId), parseFloat(f.style.left) + 356, HAND_TOP - 560), 600) as unknown as number; // 押し続けると状態説明
+  tipTimer = setTimeout(() => showTip(textOf(defId), parseFloat(f.style.left), 340, HAND_TOP - 560), 600) as unknown as number; // 押し続けると状態説明
 });
 document.addEventListener("pointermove", (e) => {
   if (!drag || e.pointerId !== drag.id || peek !== null) return; // 読んでいるだけのカードはドラッグしない
@@ -616,19 +637,6 @@ function endDrag(e: PointerEvent, cancel: boolean) {
   }
   clearSel(); syncSel(); // 手札へ戻した・対象の外で離した:やめる
 }
-// 選択のモーダルのカードを長押し → 状態説明(離すと閉じる。その後の click では選ばない)
-document.addEventListener("pointerdown", (e) => {
-  const el = (e.target as HTMLElement).closest("#pick .optc[data-id]") as HTMLElement | null;
-  if (!el) return;
-  tipShown = false;
-  clearTimeout(tipTimer);
-  tipTimer = setTimeout(() => {
-    const row = el.parentElement as HTMLElement;
-    showTip(textOf(Number(el.dataset.id)), row.offsetLeft + el.offsetLeft + el.offsetWidth + 12, row.offsetTop);
-    tipShown = !$("tip").hidden;
-  }, 380) as unknown as number;
-});
-for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => { if (!drag) { clearTimeout(tipTimer); hideTip(); } });
 document.addEventListener("pointerup", (e) => endDrag(e, false));
 document.addEventListener("pointercancel", (e) => endDrag(e, true));
 

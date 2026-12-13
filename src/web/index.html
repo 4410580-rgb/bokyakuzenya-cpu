@@ -105,8 +105,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .card.sel{top:-30px;box-shadow:0 0 30px #7fe3da;border-color:#e9fffc;z-index:9}
 .card.drag{opacity:.25}
 .card.lock{border-color:#ff8fb0;box-shadow:none}
-.card.no.lock{filter:none}
-.card.lock::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(#ff6f9a2e,#ff6f9a2e),repeating-linear-gradient(32deg,#0000 0 26px,#ff9fbecc 26px 34px,#0000 34px 60px),repeating-linear-gradient(-32deg,#0000 0 26px,#ff9fbecc 26px 34px,#0000 34px 60px)}
+.card.lock::after{content:"";position:absolute;inset:0 0 46% 0;pointer-events:none;background:linear-gradient(28deg,#0000 calc(50% - 7px),#ff8fb5 calc(50% - 7px) calc(50% - 3px),#0000 calc(50% - 3px) calc(50% + 3px),#ff8fb5 calc(50% + 3px) calc(50% + 7px),#0000 calc(50% + 7px)),linear-gradient(-28deg,#0000 calc(50% - 7px),#ff8fb5 calc(50% - 7px) calc(50% - 3px),#0000 calc(50% - 3px) calc(50% + 3px),#ff8fb5 calc(50% + 3px) calc(50% + 7px),#0000 calc(50% + 7px));filter:drop-shadow(0 0 4px #ff6f9a)} /* 上半分に斜めの鎖2本(実機と同じく効果文は読める) */
 .card.new{animation:deal .45s ease-out}
 @keyframes deal{from{translate:0 280px;opacity:0}}
 .card .top{height:62px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#101213;flex:none}
@@ -160,14 +159,14 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 /* 山札から選ぶ等のモーダル(実機と同じ配置:題・3枚・確認・カードを隠す) */
 #pick.pk{display:block;background:#0b1113f0}
 #pick.pk h3{position:absolute;left:0;right:0;top:62px;text-align:center;font-size:40px}
-#pick.pk .pkrow{position:absolute;left:0;right:0;top:170px;display:flex;justify-content:center;gap:66px}
+#pick.pk .pkrow{position:absolute;left:0;right:0;top:170px;display:flex;flex-wrap:wrap;justify-content:center;gap:66px}
 #pick.pk .card{position:relative;top:0;width:300px;height:460px;transform:none;box-shadow:none;border-color:#8d877c}
 #pick.pk .card .top{height:72px}#pick.pk .card .nm{font-size:32px}#pick.pk .card .cost{font-size:52px}
 #pick.pk .card .pic{height:170px}#pick.pk .card .tx{font-size:26px}
 #pick.pk .card.on{border-color:#ffe08a;box-shadow:0 0 30px #ffd76a}
 #pickOk{position:absolute;left:793px;top:975px;width:290px;height:74px;padding:0;font-size:34px;border-radius:8px;background:#28506a;border-color:#7fb4d8}
 #pickOk:disabled{background:#1a1f20;border-color:#4a5250;opacity:1;color:#77807e}
-#pickHide{position:absolute;left:1620px;top:860px;width:200px;text-align:center;font-size:26px}
+#pickHide{position:absolute;left:1660px;top:670px;width:200px;text-align:center;font-size:26px}
 #pickHide i{display:block;margin:6px auto 0;width:90px;height:44px;border:2px solid #9c958a;border-radius:50%/60%;background:radial-gradient(circle,#e8e1d6 0 9px,#33403f 10px 16px,#0000 17px)}
 #pick.pk.hid{background:transparent;pointer-events:none}
 #pick.pk.hid > :not(#pickHide){visibility:hidden}
