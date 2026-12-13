@@ -1,29 +1,43 @@
-// 確認用の対戦ページ:敵も味方も自分で操作する(hot seat)。engine をそのまま使う
+// 確認用の対戦ページ:実機の戦闘画面の配置に合わせた UI。敵も味方も自分で操作し、番の側を左に出す
 import {
-  newGame, legalActions, step, cloneGame, gu, gs, alive, effCost, handLimit, U, S, CARDS, CHAR_LIST, CHARS,
+  newGame, legalActions, step, cloneGame, gu, gs, alive, effCost, handLimit, U, S, CARDS, CHAR_LIST,
   aKind, aIndex, aTarget, aChoice, AK, type GameState, type Action, type Team, type Side,
 } from "../engine/index.ts";
+import { STATUS, Kind } from "../engine/rules/statusTable.ts";
 import { PROTO_TEAMS } from "../verify/teams.ts";
 import { CARD_TEXT, BURST_TEXT, STATUS_LABEL } from "./texts.ts";
+import { attrIcon, fateArt, charSquare, ATTR } from "./art.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const SIDE_NAME = ["A", "B"];
 
 let g: GameState;
 let history: GameState[] = [];
 let log: string[] = [];
-let sel: number | null = null; // 選んでいる手札の index(-1-u = 狂気解放の覚醒体 u)
-let showSide: Side = 0; // 手札を見ている側
+let sel: number | null = null; // 手札の index、または -1-u(狂気解放)
+let selChoice: number | null = null;
+let pops: { u: number; text: string; cls: string }[] = [];
 
-const SIDE_NAME = ["A", "B"];
-const unitName = (u: number) => (u < 0 ? "" : `${SIDE_NAME[u >> 2]}・${CHAR_LIST[g.charIds[u]].name}`);
-const cardLabel = (defId: number) => CARDS[defId].name;
+const charOf = (u: number) => CHAR_LIST[g.charIds[u]];
+const unitName = (u: number) => `${SIDE_NAME[u >> 2]}・${charOf(u).name}`;
 const textOf = (defId: number) => CARD_TEXT[CARDS[defId].key] ?? "";
 
-function teamLabel(t: Team) {
-  return t.chars.join("・");
+// ---------- 画面の拡大縮小(縦持ちなら90度回す) ----------
+function fit() {
+  const st = $("stage");
+  const w = innerWidth, h = innerHeight;
+  if (h > w) {
+    const s = Math.min(h / 2340, w / 1080);
+    st.style.transform = `translate(-50%,-50%) rotate(90deg) scale(${s})`;
+  } else {
+    const s = Math.min(w / 2340, h / 1080);
+    st.style.transform = `translate(-50%,-50%) scale(${s})`;
+  }
 }
+addEventListener("resize", fit);
 
+// ---------- 対戦 ----------
 function start() {
   const a = Number(($("teamA") as HTMLSelectElement).value);
   const b = Number(($("teamB") as HTMLSelectElement).value);
@@ -32,26 +46,17 @@ function start() {
   g = newGame([PROTO_TEAMS[a], PROTO_TEAMS[b]], seed, first === "r" ? undefined : (Number(first) as Side));
   history = [];
   log = [`対戦開始。先攻は ${SIDE_NAME[g.firstSide]}(後攻に「後の先」)`];
-  sel = null;
-  showSide = g.active;
+  sel = null; selChoice = null; pops = [];
+  $("menu").hidden = true;
   render();
-}
-
-function snapshot() {
-  const s: number[] = [];
-  for (let u = 0; u < 8; u++) s.push(gu(g, u, U.Hp), gu(g, u, U.Shield), gu(g, u, U.Alive));
-  return s;
 }
 
 function describe(a: Action): string {
   const k = aKind(a);
   if (k === AK.EndTurn) return `${SIDE_NAME[g.active]} がターン終了`;
-  if (k === AK.Pending) return `選択:${cardLabel(g.pending!.options[aIndex(a)])}`;
+  if (k === AK.Pending) return `選択:${CARDS[g.pending!.options[aIndex(a)]].name}`;
   const t = aTarget(a);
-  if (k === AK.Burst) {
-    const u = aIndex(a);
-    return `${unitName(u)} の狂気解放${t >= 0 ? " → " + unitName(t) : ""}`;
-  }
+  if (k === AK.Burst) return `${unitName(aIndex(a))} の狂気解放${t >= 0 ? " → " + unitName(t) : ""}`;
   const c = g.players[g.active].hand[aIndex(a)];
   const d = CARDS[c.defId];
   const ch = d.choiceLabels ? `(${d.choiceLabels[aChoice(a)]})` : "";
@@ -61,31 +66,28 @@ function describe(a: Action): string {
 
 function act(a: Action) {
   const line = describe(a);
-  const before = snapshot();
+  const before: number[] = [];
+  for (let u = 0; u < 8; u++) before.push(gu(g, u, U.Hp), gu(g, u, U.Shield), gu(g, u, U.Alive));
   history.push(cloneGame(g));
-  if (history.length > 200) history.shift();
+  if (history.length > 300) history.shift();
   const turnBefore = g.turn;
   step(g, a);
-  const after = snapshot();
+  pops = [];
   const ch: string[] = [];
   for (let u = 0; u < 8; u++) {
-    const dh = after[u * 3] - before[u * 3], ds = after[u * 3 + 1] - before[u * 3 + 1];
-    const died = before[u * 3 + 2] === 1 && after[u * 3 + 2] === 0;
-    const rev = before[u * 3 + 2] === 0 && after[u * 3 + 2] === 1;
+    const dh = gu(g, u, U.Hp) - before[u * 3], ds = gu(g, u, U.Shield) - before[u * 3 + 1];
+    const died = before[u * 3 + 2] === 1 && !alive(g, u), rev = before[u * 3 + 2] === 0 && alive(g, u);
     const parts: string[] = [];
-    if (dh) parts.push(`ライフ${dh > 0 ? "+" : ""}${dh}`);
-    if (ds) parts.push(`シールド${ds > 0 ? "+" : ""}${ds}`);
+    if (dh) { parts.push(`ライフ${dh > 0 ? "+" : ""}${dh}`); pops.push({ u, text: (dh > 0 ? "+" : "") + dh, cls: dh > 0 ? "heal" : "dmg" }); }
+    if (ds) { parts.push(`シールド${ds > 0 ? "+" : ""}${ds}`); if (!dh) pops.push({ u, text: (ds > 0 ? "+" : "") + ds, cls: "sh" }); }
     if (died) parts.push("撃破");
     if (rev) parts.push("復活");
     if (parts.length) ch.push(`${unitName(u)} ${parts.join(" ")}`);
   }
   log.unshift(line + (ch.length ? `:${ch.join("、")}` : ""));
-  if (g.turn !== turnBefore) {
-    log.unshift(`── ターン${g.turn}(${SIDE_NAME[g.active]} の番・行動力 ${g.players[g.active].ap})`);
-    showSide = g.active;
-  }
+  if (g.turn !== turnBefore) log.unshift(`── ターン${g.turn}(${SIDE_NAME[g.active]} の番)`);
   if (g.winner !== -1) log.unshift(g.winner === 2 ? "引き分け" : `${SIDE_NAME[g.winner]} の勝ち`);
-  sel = null;
+  sel = null; selChoice = null;
   render();
 }
 
@@ -94,146 +96,206 @@ function undo() {
   if (!prev) return;
   g = prev;
   log.unshift("(1手戻した)");
-  sel = null;
-  showSide = g.active;
+  sel = null; selChoice = null; pops = [];
+  $("menu").hidden = true;
   render();
 }
 
-// ---------- 描画 ----------
-function statusChips(u: number) {
-  const r: string[] = [];
-  for (let s = 0; s < S.NUM; s++) {
-    const v = gs(g, u, s);
-    const name = STATUS_LABEL[s];
-    if (!v || !name) continue;
-    if (s === S.RotanBuff || s === S.LilyPainMadness || s === S.FaintGravity || s === S.TaisBloodGuide) { r.push(`<i>${name}</i>`); continue; }
-    r.push(`<i>${name}${v > 1 || s === S.Poison || s === S.Bleed || s === S.Counter || s === S.Growth ? " " + v + (s === S.Growth ? "%" : "") : ""}</i>`);
-  }
-  return r.join("");
+// ---------- 選んでいる手の候補 ----------
+function selActs(acts: Action[]): Action[] {
+  if (sel === null) return [];
+  return acts.filter((a) => (sel! >= 0 ? aKind(a) === AK.PlayCard && aIndex(a) === sel : aKind(a) === AK.Burst && aIndex(a) === -1 - sel!)
+    && (selChoice === null || aChoice(a) === selChoice));
+}
+function choiceLabelsOfSel(): string[] | undefined {
+  if (sel === null) return;
+  if (sel >= 0) return CARDS[g.players[g.active].hand[sel].defId].choiceLabels;
+  return undefined;
 }
 
-function unitHtml(u: number, targets: Map<number, Action[]>) {
-  const ch = CHAR_LIST[g.charIds[u]];
+// ---------- 描画 ----------
+const ABBR: Record<number, string> = {
+  [S.Taunt]: "挑", [S.Charge]: "蓄", [S.Vulnerable]: "軟", [S.Sturdy]: "堅", [S.Empower]: "強", [S.Weaken]: "倦", [S.WeakPoint]: "弱",
+  [S.SpecialEff]: "特", [S.TempSpecialEff]: "特+", [S.SpecialEffDown]: "特-", [S.Strength]: "力", [S.Barrier]: "盾", [S.Counter]: "反",
+  [S.Paralyze]: "麻", [S.FullParalyze]: "完", [S.Entangle]: "纏", [S.Poison]: "毒", [S.Bleed]: "血", [S.Coma]: "昏", [S.ComaResist]: "耐",
+  [S.Slow]: "鈍", [S.Grief]: "傷", [S.Void]: "虚", [S.Countdown]: "数", [S.BlissfulSleep]: "眠", [S.SinMark]: "罪", [S.OnceInLifetime]: "期",
+  [S.Growth]: "成", [S.FeatherSeed]: "羽", [S.Confusion]: "錯", [S.CardInhibit]: "阻", [S.MadnessSeal]: "封", [S.DeathMatch]: "闘", [S.ApBorrow]: "借",
+  [S.RotanBuff]: "ロ", [S.LilyPainMadness]: "痛", [S.FaintGravity]: "重", [S.TaisBloodGuide]: "導",
+};
+function statusHtml(u: number): string {
+  let r = "";
+  for (let s = 0; s < S.NUM; s++) {
+    const v = gs(g, u, s);
+    const ab = ABBR[s];
+    if (!v || !ab) continue;
+    const k = STATUS[s].kind;
+    const cls = k === Kind.Buff ? "b" : k === Kind.Debuff ? "d" : "o";
+    r += `<span class="st ${cls}" title="${esc(STATUS_LABEL[s] || "")}">${ab}${v > 1 || s === S.Poison || s === S.Bleed || s === S.Counter ? `<sub>${v}</sub>` : ""}</span>`;
+  }
+  return r;
+}
+
+const X_SELF = [970, 780, 590, 400]; // slot0(前列)が中央寄り
+const X_OPP = [1370, 1560, 1750, 1940];
+
+function unitHtml(u: number, left: boolean, targets: Set<number>, burstable: Set<number>): string {
+  const ch = charOf(u);
+  const x = (left ? X_SELF : X_OPP)[u & 3] - 100;
   const hp = gu(g, u, U.Hp), mx = gu(g, u, U.MaxHp), sh = gu(g, u, U.Shield), md = gu(g, u, U.Madness);
   const f = gu(g, u, U.FateDefId);
   const isT = targets.has(u);
-  const dead = !alive(g, u);
-  return `<button class="unit${dead ? " dead" : ""}${isT ? " tgt" : ""}" data-u="${u}" ${isT ? "" : "disabled"}>
-    <b>${esc(ch.name)}</b><small>${ch.attr}</small>
-    <div class="bar hp"><span style="width:${(100 * hp) / mx}%"></span><em>${dead ? "死亡" : `${hp}/${mx}`}${sh ? ` +${sh}` : ""}</em></div>
-    <div class="bar md"><span style="width:${md}%"></span><em>狂気 ${md}</em></div>
-    ${f ? `<div class="fate">札:${esc(CARDS[f].name)}</div>` : ""}
-    <div class="chips">${statusChips(u)}</div>
+  const pop = pops.filter((p) => p.u === u).map((p) => `<div class="pop ${p.cls}">${esc(p.text)}</div>`).join("");
+  return `<div class="unit${left ? "" : " en"}${alive(g, u) ? "" : " dead"}${isT ? " tgt" : ""}" style="left:${x}px" data-u="${u}">
+    ${burstable.has(u) ? `<button class="burstBtn${sel === -1 - u ? " sel" : ""}" data-b="${u}">狂気解放</button>` : ""}
+    ${charSquare(esc(ch.name), ch.attr, !left)}
+    <div class="plate">${attrIcon(ch.attr)}
+      <div class="bars">
+        <div class="hpb"><i style="width:${(100 * hp) / mx}%"></i><b>${alive(g, u) ? hp : "死亡"}</b></div>
+        <div class="mdb${md >= 100 ? " full" : ""}"><i style="width:${md}%"></i><b>${md}</b></div>
+      </div>
+      <div class="fslot">${f ? fateArt(CARDS[f].name) : ""}</div>
+      ${sh ? `<div class="shield">シールド ${sh}</div>` : ""}
+    </div>
+    <div class="sts">${statusHtml(u)}</div>
+    ${pop}
+  </div>`;
+}
+
+function cardHtml(i: number, n: number, playable: boolean): string {
+  const side = g.active;
+  const c = g.players[side].hand[i];
+  const d = CARDS[c.defId];
+  const cost = d.cost === "null" ? "" : d.cost === "x" ? "X" : String(effCost(g, side, c));
+  const span = 1400 - 226;
+  const step = n > 1 ? Math.min(232, span / (n - 1)) : 0;
+  const total = step * (n - 1) + 226;
+  const left = (1400 - total) / 2 + step * i;
+  const rot = n > 1 ? (i - (n - 1) / 2) * 2.2 : 0;
+  let pic: string;
+  if (d.kind === "fate") pic = fateArt(d.name);
+  else if (c.owner >= 0) { const ch = charOf(c.owner); pic = `<div class="ph" style="--ac:${ATTR[ch.attr]}">${esc(ch.name)}</div>`; }
+  else pic = `<div class="ph">キーオーダー</div>`;
+  const tags = [d.uses ? `残り${c.usesLeft}` : "", d.prepare ? `準備${d.prepare}` : "", d.phantom ? "幻影" : "", c.bonusDmg ? `+${c.bonusDmg}` : "", c.powerPctMod ? `+${c.powerPctMod}%` : "", c.buriedPain ? `痛み${c.buriedPain}` : ""].filter(Boolean).join(" ");
+  return `<button class="card k-${d.kind}${playable ? "" : " no"}${sel === i ? " sel" : ""}" data-i="${i}" style="left:${left}px;transform:rotate(${rot}deg)">
+    <div class="top"><span class="cost mincho">${cost}</span><span class="nm mincho">${esc(d.name)}</span></div>
+    <div class="pic">${pic}${tags ? `<span class="tag">${esc(tags)}</span>` : ""}</div>
+    <div class="tx">${esc(textOf(c.defId))}</div>
   </button>`;
 }
 
 function render() {
+  fit();
+  const me = g.active, op = (me ^ 1) as Side;
   const acts = legalActions(g);
-  // 選んでいる手札・狂気解放の対象
-  const targets = new Map<number, Action[]>();
-  const choicesNoTarget: Action[] = [];
-  if (sel !== null) {
-    for (const a of acts) {
-      const k = aKind(a);
-      const match = sel >= 0 ? k === AK.PlayCard && aIndex(a) === sel : k === AK.Burst && aIndex(a) === -1 - sel;
-      if (!match) continue;
-      const t = aTarget(a);
-      if (t >= 0) { if (!targets.has(t)) targets.set(t, []); targets.get(t)!.push(a); }
-      else choicesNoTarget.push(a);
-    }
-  }
-  const p = g.players[g.active];
-  $("status").innerHTML = g.winner !== -1
-    ? `<strong>${g.winner === 2 ? "引き分け" : SIDE_NAME[g.winner] + " の勝ち"}</strong>`
-    : `ターン${g.turn}・ラウンド${g.round}<strong>${SIDE_NAME[g.active]} の番</strong>行動力 <b class="ap">${p.ap}</b>/${p.apMax}`;
-  for (const side of [1, 0] as Side[]) {
-    const el = $(`side${side}`);
-    const pl = g.players[side];
-    el.className = "side" + (g.active === side ? " active" : "");
-    el.innerHTML = `<h2>${SIDE_NAME[side]}<span>手札 ${pl.hand.length}/${handLimit(g, side)}・山札 ${pl.deck.length}</span></h2>
-      <div class="units">${[0, 1, 2, 3].map((s) => unitHtml(side * 4 + s, targets)).join("")}</div>`;
-  }
-  // 手札
-  const hp = g.players[showSide];
+  const cand = selActs(acts);
+  const targets = new Set<number>();
+  for (const a of cand) if (aTarget(a) >= 0) targets.add(aTarget(a));
+  const burstable = new Set<number>();
+  for (const a of acts) if (aKind(a) === AK.Burst) burstable.add(aIndex(a));
   const playable = new Set<number>();
-  if (showSide === g.active && !g.pending) for (const a of acts) if (aKind(a) === AK.PlayCard) playable.add(aIndex(a));
-  $("handTitle").innerHTML = `${SIDE_NAME[showSide]} の手札${showSide !== g.active ? "(相手の番なので見るだけ)" : ""}
-    <button id="flip" class="ghost">${SIDE_NAME[showSide ^ 1]} の手札を見る</button>`;
-  $("hand").innerHTML = hp.hand.map((c, i) => {
-    const d = CARDS[c.defId];
-    const cost = d.cost === "null" ? "–" : d.cost === "x" ? "X" : String(effCost(g, showSide, c));
-    const ok = playable.has(i);
-    const owner = c.owner >= 0 ? CHAR_LIST[g.charIds[c.owner]].name : d.kind === "fate" ? "運命の札" : "キーオーダー";
-    const extra = [d.uses ? `残り${c.usesLeft}回` : "", d.prepare ? `準備${d.prepare}` : "", d.phantom ? "幻影" : "", c.bonusDmg ? `+${c.bonusDmg}` : "", c.powerPctMod ? `+${c.powerPctMod}%` : "", c.buriedPain ? `痛み${c.buriedPain}` : ""].filter(Boolean).join(" ");
-    return `<button class="card k-${d.kind}${sel === i ? " sel" : ""}" data-i="${i}" ${ok ? "" : "disabled"}>
-      <span class="cost">${cost}</span><b>${esc(d.name)}</b><small>${esc(owner)}${extra ? "・" + extra : ""}</small>
-      <p>${esc(textOf(c.defId))}</p></button>`;
-  }).join("") || `<p class="empty">手札なし</p>`;
-  // 狂気解放
-  const bursts = acts.filter((a) => aKind(a) === AK.Burst);
-  const bu = [...new Set(bursts.map(aIndex))];
-  $("bursts").innerHTML = bu.map((u) => {
-    const key = CHAR_LIST[g.charIds[u]].key;
-    return `<button class="burst${sel === -1 - u ? " sel" : ""}" data-b="${u}"><b>狂気解放:${esc(CHAR_LIST[g.charIds[u]].name)}</b><p>${esc(BURST_TEXT[key] ?? "")}</p></button>`;
-  }).join("");
-  // 選択パネル
-  let panel = "";
-  if (g.pending) {
-    panel = `<h3>1枚選ぶ</h3>` + acts.map((a) => `<button class="opt" data-a="${a}"><b>${esc(cardLabel(g.pending!.options[aIndex(a)]))}</b><p>${esc(textOf(g.pending!.options[aIndex(a)]))}</p></button>`).join("");
-  } else if (sel !== null) {
-    const opts: string[] = [];
-    for (const a of choicesNoTarget) {
-      const d = sel >= 0 ? CARDS[p.hand[sel].defId] : null;
-      const lab = d?.choiceLabels ? d.choiceLabels[aChoice(a)] : "使う";
-      opts.push(`<button class="opt go" data-a="${a}">${esc(lab)}</button>`);
-    }
-    for (const [t, as] of targets) for (const a of as) {
-      const d = sel >= 0 ? CARDS[p.hand[sel].defId] : null;
-      const lab = d?.choiceLabels ? `${d.choiceLabels[aChoice(a)]} → ` : "→ ";
-      opts.push(`<button class="opt go" data-a="${a}">${esc(lab + unitName(t))}</button>`);
-    }
-    panel = `<h3>${targets.size ? "対象を選ぶ(上の覚醒体を押してもよい)" : "使う"}</h3>${opts.join("")}<button class="opt ghost" id="cancel">やめる</button>`;
-  }
-  $("panel").innerHTML = panel;
-  $("panel").hidden = !panel;
+  if (!g.pending) for (const a of acts) if (aKind(a) === AK.PlayCard) playable.add(aIndex(a));
+
+  // 上
+  $("team").innerHTML = [0, 1, 2, 3].map((s) => { const ch = charOf(me * 4 + s); return `<div class="port" style="background:${ATTR[ch.attr]}">${esc(ch.name)}</div>`; }).join("") + `<div class="port k">プレイヤーA</div>`;
+  const po = g.players[op];
+  $("oppAp").innerHTML = `<b>${po.ap}</b><small>/${po.apMax}</small>`;
+  $("oppName").textContent = `相手 ${SIDE_NAME[op]}`;
+  $("oppCounts").innerHTML = `<span>手札 ${po.hand.length}/${handLimit(g, op)}</span><span>山札 ${po.deck.length}</span>`;
+  $("oppAv").textContent = SIDE_NAME[op];
+  // 覚醒体
+  let us = "";
+  for (let s = 0; s < 4; s++) us += unitHtml(me * 4 + s, true, targets, burstable);
+  for (let s = 0; s < 4; s++) us += unitHtml(op * 4 + s, false, targets, burstable);
+  $("units").innerHTML = us;
+  // 下
+  const pm = g.players[me];
+  $("meAv").textContent = SIDE_NAME[me];
+  $("meName").textContent = `${SIDE_NAME[me]}・プレイヤーA`;
+  $("meAp").innerHTML = `<b>${pm.ap}</b><small>/${pm.apMax}</small>`;
+  $("meCounts").innerHTML = `<span>手札 <b>${pm.hand.length}</b>/${handLimit(g, me)}</span><span>山札 ${pm.deck.length}</span>`;
+  $("turnInfo").textContent = `ターン${g.turn}・ラウンド${g.round}`;
+  $("hand").innerHTML = pm.hand.map((_, i) => cardHtml(i, pm.hand.length, playable.has(i))).join("");
   ($("end") as HTMLButtonElement).disabled = g.winner !== -1 || !!g.pending;
-  ($("undo") as HTMLButtonElement).disabled = history.length === 0;
-  $("log").innerHTML = log.slice(0, 120).map((l) => `<li>${esc(l)}</li>`).join("");
-  (window as unknown as { __targets: Map<number, Action[]> }).__targets = targets;
+  // メッセージ
+  let msg = "";
+  if (g.winner !== -1) msg = g.winner === 2 ? "引き分け" : `${SIDE_NAME[g.winner]} の勝ち`;
+  else if (sel !== null && targets.size) msg = "対象を選んでください";
+  else msg = `${SIDE_NAME[me]} の番`;
+  $("msg").textContent = msg;
+  $("cancel").hidden = sel === null;
+  // 選択の重ね表示
+  const pick = $("pick");
+  let ov = "";
+  if (g.pending) {
+    ov = `<h3 class="mincho">1枚選ぶ</h3><div class="opts">` + acts.map((a) => {
+      const id = g.pending!.options[aIndex(a)];
+      const d = CARDS[id];
+      return `<button class="optc" data-a="${a}">${d.kind === "fate" ? fateArt(d.name) : ""}<b class="mincho">${esc(d.name)}</b><p>${esc(textOf(id))}</p></button>`;
+    }).join("") + `</div>`;
+  } else if (sel !== null && selChoice === null) {
+    const labels = choiceLabelsOfSel();
+    const chs = [...new Set(cand.map(aChoice))];
+    if (labels && chs.length > 1) {
+      ov = `<h3 class="mincho">どちらを使う?</h3><div class="opts">` + chs.map((c) => `<button class="optc" data-c="${c}"><b>${esc(labels[c])}</b></button>`).join("") + `</div><button class="btnx" id="cancel2">やめる</button>`;
+    }
+  }
+  pick.innerHTML = ov;
+  pick.hidden = !ov;
+  $("log").innerHTML = log.slice(0, 150).map((l) => `<li>${esc(l)}</li>`).join("");
 }
 
-document.addEventListener("click", (e) => {
-  const el = (e.target as HTMLElement).closest("button");
-  if (!el || el.disabled) return;
-  if (el.id === "new") return start();
-  if (el.id === "undo") return undo();
-  if (el.id === "end") return act(legalActions(g).find((a) => aKind(a) === AK.EndTurn)!);
-  if (el.id === "flip") { showSide = (showSide ^ 1) as Side; return render(); }
-  if (el.id === "cancel") { sel = null; return render(); }
-  if (el.dataset.a) return act(Number(el.dataset.a));
-  if (el.dataset.i) { const i = Number(el.dataset.i); sel = sel === i ? null : i; return autoOrRender(); }
-  if (el.dataset.b) { const u = Number(el.dataset.b); sel = sel === -1 - u ? null : -1 - u; return autoOrRender(); }
-  if (el.dataset.u) {
-    const as = (window as unknown as { __targets: Map<number, Action[]> }).__targets.get(Number(el.dataset.u));
-    if (as && as.length === 1) return act(as[0]);
-    return render();
-  }
-});
-
-/** 対象も選択肢もないカードはそのまま使う */
-function autoOrRender() {
-  if (sel === null) return render();
-  const acts = legalActions(g).filter((a) => (sel! >= 0 ? aKind(a) === AK.PlayCard && aIndex(a) === sel : aKind(a) === AK.Burst && aIndex(a) === -1 - sel!));
-  if (acts.length === 1 && aTarget(acts[0]) < 0) return act(acts[0]);
+function selectThen() {
+  const cand = selActs(legalActions(g));
+  if (cand.length === 0) { sel = null; selChoice = null; return render(); }
+  const labels = choiceLabelsOfSel();
+  const chs = new Set(cand.map(aChoice));
+  if (labels && chs.size > 1 && selChoice === null) return render(); // 選択肢を出す
+  if (cand.every((a) => aTarget(a) < 0)) return act(cand[0]); // 対象なし:そのまま使う
   render();
 }
 
+document.addEventListener("click", (e) => {
+  const el = (e.target as HTMLElement).closest("button, .unit") as HTMLElement | null;
+  if (!el) return;
+  if ((el as HTMLButtonElement).disabled) return;
+  const id = el.id;
+  if (id === "gear") { $("menu").hidden = false; return; }
+  if (id === "close") { $("menu").hidden = true; return; }
+  if (id === "new") return start();
+  if (id === "undo") return undo();
+  if (id === "end") return act(legalActions(g).find((a) => aKind(a) === AK.EndTurn)!);
+  if (id === "cancel" || id === "cancel2") { sel = null; selChoice = null; return render(); }
+  if (id === "logBtn") { $("log").hidden = !$("log").hidden; return; }
+  if (el.dataset.a) return act(Number(el.dataset.a));
+  if (el.dataset.c) { selChoice = Number(el.dataset.c); return selectThen(); }
+  if (el.dataset.i !== undefined) {
+    const i = Number(el.dataset.i);
+    if (sel === i) { sel = null; selChoice = null; return render(); }
+    if (el.classList.contains("no")) { sel = null; selChoice = null; $("msg").textContent = "このカードは今は使えません"; return; }
+    sel = i; selChoice = null; pops = [];
+    return selectThen();
+  }
+  if (el.dataset.b !== undefined) {
+    const u = Number(el.dataset.b);
+    if (sel === -1 - u) { sel = null; return render(); }
+    sel = -1 - u; selChoice = null; pops = [];
+    return selectThen();
+  }
+  if (el.dataset.u !== undefined && el.classList.contains("tgt")) {
+    const u = Number(el.dataset.u);
+    const a = selActs(legalActions(g)).find((x) => aTarget(x) === u);
+    if (a !== undefined) act(a);
+  }
+});
+
+function teamLabel(t: Team) { return t.chars.join("・"); }
 function setup() {
   const opts = PROTO_TEAMS.map((t, i) => `<option value="${i}">編成${i + 1}:${esc(teamLabel(t))}</option>`).join("");
   $("teamA").innerHTML = opts;
   $("teamB").innerHTML = opts;
   ($("teamB") as HTMLSelectElement).value = "1";
-  void CHARS;
+  $("log").hidden = true;
   start();
 }
 setup();
+void BURST_TEXT;

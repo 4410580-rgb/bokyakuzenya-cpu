@@ -4,109 +4,162 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>忘却前夜 試作対戦</title>
-<meta name="claude:search" content="カードバトル「忘却前夜」の対人戦を、敵も味方も一人で操作して試せる確認用の対戦ページ。上下に4体ずつの覚醒体が並び、手札のカードを押して対象を選び、狂気解放やターン終了を進める。暗い紫の盤面に、ライフと狂気のバーと状態のチップが出る。ホットシート形式のターン制カードゲーム。">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
+<meta name="claude:search" content="カードバトル「忘却前夜」の対人戦を、敵も味方も一人で操作して試せる確認用の対戦ページ。横長の舞台の左に自分、右に相手の4体が属性色の四角で並び、下に扇形の手札、右下に終了ボタンがある。運命の札は札ごとの紋章の絵で見分けられる。ホットシート形式のターン制カードゲーム。">
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#170d1c;--panel:#24152b;--line:#3d2847;--ink:#f3eaf6;--dim:#b8a5c2;--rose:#ff8fa3;--gold:#f2c14e;--hp:#5fd38d;--md:#c98bff;--tgt:#ff8fa3}
+:root{color-scheme:dark;--bg:#0d0809;--ink:#efe6dc;--dim:#a99a8c;--gold:#e8c873;--teal:#7fd6d0;--red:#c8383f}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
-button{font:inherit;color:inherit;cursor:pointer}
-button:focus-visible,select:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:500 26px/1.35 "Zen Kaku Gothic New",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <style>
-header{padding:14px 16px 10px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
-h1{margin:0;font-size:22px;font-weight:900;letter-spacing:.02em}
-h1 span{color:var(--rose)}
-#setup{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--dim)}
-select{font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:100%}
-.btn,.ghost{border-radius:10px;padding:10px 14px;min-height:44px;border:1px solid var(--line);background:var(--panel)}
-.btn.main{background:var(--rose);color:#2a0d16;border-color:var(--rose);font-weight:700}
-.ghost{background:transparent;font-size:13px;min-height:36px;padding:6px 10px}
-.small{font-size:12px;color:var(--dim);padding:0 16px;margin:6px 0 0}
+#wrap{position:fixed;inset:0;overflow:hidden}
+#stage{position:absolute;left:50%;top:50%;width:2340px;height:1080px;transform-origin:center;overflow:hidden;
+  background:radial-gradient(ellipse 60% 45% at 50% 40%,#5a2a1e 0%,#2a1210 45%,#0d0607 100%)}
+#stage::before{content:"";position:absolute;left:0;right:0;top:560px;bottom:0;
+  background:repeating-conic-gradient(#3a2622 0 25%,#241513 0 50%) 0 0/120px 120px;opacity:.55;
+  mask:linear-gradient(#0000,#000 30%);transform:perspective(900px) rotateX(55deg);transform-origin:top}
+#stage::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(90deg,#3d0f12cc,#0000 12%,#0000 88%,#3d0f12cc),linear-gradient(#0000 75%,#000a)}
+.mincho{font-family:"Shippori Mincho B1",serif;font-weight:800}
+#hint{position:fixed;left:0;right:0;bottom:8px;text-align:center;font-size:13px;color:var(--dim)}
+@media (orientation:landscape){#hint{display:none}}
 </style>
-<header>
-  <h1>忘却前夜 <span>試作対戦</span></h1>
-  <div id="setup">
+<div id="wrap"><div id="stage">
+
+<style>
+#team{position:absolute;left:128px;top:46px;display:flex;gap:12px;z-index:3}
+.port{width:100px;height:66px;border:3px solid #a8344a;display:grid;place-items:center;font-size:17px;font-weight:700;text-align:center;line-height:1.1;color:#fff;text-shadow:0 1px 2px #000}
+.port.k{border-color:var(--teal);background:#20302f}
+#deckTop{position:absolute;left:1106px;top:0;width:128px;height:132px;border:2px solid #6b5a46;border-top:0;background:#16100c;display:grid;place-items:center;z-index:3}
+#deckTop svg{width:96px;height:96px}
+#opp{position:absolute;right:400px;top:26px;display:grid;grid-template-columns:auto auto;gap:6px 26px;align-items:center;z-index:3}
+.apbox{width:162px;height:44px;border:2px solid #4a4038;border-radius:22px;background:#0009;display:flex;align-items:baseline;justify-content:center;gap:4px}
+.apbox b{font-size:40px;line-height:1}
+.apbox small{font-size:24px;color:var(--dim)}
+#oppName{font-size:36px}
+#oppCounts{grid-column:2;display:flex;gap:40px;font-size:22px;color:var(--dim)}
+.avatar{position:absolute;width:112px;height:112px;border-radius:50%;border:3px solid #9c8d7c;display:grid;place-items:center;font-size:30px;font-weight:800;background:#2b2b2b;z-index:3}
+#oppAv{right:260px;top:22px}
+#gear{position:absolute;right:120px;top:34px;width:86px;height:86px;border:2px solid #9c8d7c;transform:rotate(45deg);display:grid;place-items:center;z-index:4}
+#gear span{transform:rotate(-45deg);font-size:22px}
+</style>
+<div id="team"></div>
+<div id="deckTop"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="42" fill="none" stroke="#8c7a5f" stroke-width="2"/><circle cx="50" cy="50" r="30" fill="none" stroke="#8c7a5f"/><path d="M50 28v44M36 50h28" stroke="#c9b48c" stroke-width="3"/></svg></div>
+<div id="opp">
+  <div class="apbox mincho" id="oppAp"></div><div id="oppName" class="mincho"></div>
+  <div id="oppCounts"></div>
+</div>
+<div class="avatar" id="oppAv"></div>
+<button id="gear" aria-label="設定"><span>設定</span></button>
+
+<style>
+.unit{position:absolute;top:360px;width:200px;display:flex;flex-direction:column;align-items:center;gap:10px;z-index:2}
+.sq{width:160px;height:230px;border-radius:6px;background:var(--ac);display:grid;place-items:center;box-shadow:0 18px 30px #000a, inset 0 0 0 3px #0004;position:relative}
+.sq span{writing-mode:vertical-rl;font-size:34px;font-weight:800;color:#fff;text-shadow:0 2px 4px #0008;letter-spacing:.04em}
+.unit.dead .sq{filter:grayscale(1) brightness(.35)}
+.plate{position:relative;width:200px;height:60px;display:flex;align-items:center}
+.plate .attr{width:46px;height:46px;flex:none;z-index:1}
+.bars{flex:1;margin-left:-8px;height:52px;background:#0c0a0c;clip-path:polygon(6% 0,94% 0,100% 50%,94% 100%,6% 100%,0 50%);display:flex;flex-direction:column;justify-content:center;padding:0 22px 0 18px}
+.hpb{position:relative;height:24px;background:#2a1414}
+.hpb i{position:absolute;inset:0 auto 0 0;background:#3f8f6a}
+.unit.en .hpb i{background:#a83a40}
+.hpb b{position:relative;display:block;text-align:center;font-size:22px;line-height:24px;text-shadow:0 1px 2px #000}
+.mdb{position:relative;height:22px}
+.mdb i{position:absolute;left:0;bottom:2px;height:12px;background:var(--gold);clip-path:polygon(0 100%,100% 0,100% 100%)}
+.mdb b{position:relative;display:block;text-align:center;font-size:21px;line-height:22px}
+.mdb.full i{background:#ffde6a;box-shadow:0 0 12px #ffde6a}
+.fslot{position:absolute;right:-18px;top:4px;width:48px;height:48px;border-radius:50%;background:#0c0a0c;border:2px solid #3a3030;overflow:hidden}
+.fslot svg{width:100%;height:100%}
+.shield{position:absolute;left:36px;top:-24px;font-size:20px;color:#9fd2ff;text-shadow:0 1px 2px #000}
+.sts{display:flex;flex-wrap:wrap;gap:6px 8px;justify-content:center;width:230px}
+.st{min-width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:17px;font-weight:700;position:relative;padding:0 4px}
+.st.b{background:#1d3b5c;color:#cfe6ff}.st.d{background:#5c1d27;color:#ffd5da}.st.o{background:#3b3320;color:#ffe9b0}
+.st sub{position:absolute;right:-6px;bottom:-8px;font-size:17px;color:#fff;text-shadow:0 0 3px #000}
+.unit.tgt .sq{outline:6px solid #ff8fa3;outline-offset:6px;cursor:pointer;animation:pulse 1s infinite alternate}
+@keyframes pulse{to{outline-color:#ffd1da}}
+.burstBtn{position:absolute;top:-62px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:6px 16px;border:2px solid #ffde6a;background:#3a2a08e6;color:#ffde6a;font-size:22px;font-weight:700;border-radius:24px}
+.burstBtn.sel{background:#ffde6a;color:#2a1a00}
+.pop{position:absolute;top:120px;left:50%;transform:translateX(-50%);font-size:40px;font-weight:800;pointer-events:none;animation:up 1.4s forwards;text-shadow:0 2px 4px #000;white-space:nowrap}
+.pop.dmg{color:#ff6b6b}.pop.heal{color:#7dffa4}.pop.sh{color:#9fd2ff}
+@keyframes up{from{opacity:1;transform:translate(-50%,0)}to{opacity:0;transform:translate(-50%,-80px)}}
+</style>
+<div id="units"></div>
+
+<style>
+#me{position:absolute;left:140px;bottom:56px;width:112px;height:112px;z-index:3}
+#meName{position:absolute;left:124px;top:40px;font-size:38px;white-space:nowrap}
+#meAp{position:absolute;left:150px;bottom:226px;width:216px;height:76px;border:2px solid #4a4038;border-radius:38px;background:#0009;display:flex;align-items:baseline;justify-content:center;gap:6px;z-index:3}
+#meAp b{font-size:64px;line-height:1.1}
+#meAp small{font-size:34px;color:var(--dim)}
+#end{position:absolute;right:136px;bottom:214px;width:232px;height:72px;border:2px solid #8c7f70;background:linear-gradient(#2a2622,#141210);font-size:40px;z-index:3;clip-path:polygon(4% 0,96% 0,100% 50%,96% 100%,4% 100%,0 50%)}
+#end:disabled{opacity:.4}
+#meCounts{position:absolute;right:110px;bottom:52px;display:flex;gap:60px;align-items:baseline;font-size:26px;color:var(--dim);z-index:3}
+#meCounts b{color:var(--gold);font-size:30px}
+#turnInfo{position:absolute;right:110px;bottom:10px;font-size:24px;color:var(--dim);z-index:3}
+#hand{position:absolute;left:470px;right:470px;bottom:-70px;height:330px;z-index:4}
+.card{position:absolute;bottom:0;width:226px;height:330px;border:3px solid #d8d0c4;border-radius:8px;background:#1b1a1c;box-shadow:0 0 18px #7fd6d066;transform-origin:50% 120%;transition:transform .15s,bottom .15s;display:flex;flex-direction:column;overflow:hidden;text-align:left}
+.card.no{box-shadow:none;filter:brightness(.6)}
+.card.sel{bottom:110px;box-shadow:0 0 28px #ffde6a;z-index:20}
+.card .top{height:56px;display:flex;align-items:center;gap:8px;padding:0 10px;background:#0e0d0f}
+.card .cost{font-size:44px;font-weight:800;line-height:1;color:#fff}
+.card .nm{font-size:24px;font-weight:800;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.card .pic{flex:1;display:grid;place-items:center;position:relative;overflow:hidden}
+.card .pic .ph{position:absolute;inset:6px;background:var(--ac);opacity:.8;display:grid;place-items:center;font-size:22px;font-weight:700;color:#fff;text-shadow:0 1px 3px #000}
+.card .pic svg.fateart{position:absolute;inset:0;width:100%;height:100%}
+.card .tx{height:96px;padding:6px 10px;font-size:18px;line-height:1.3;background:#0e0d0f;overflow:hidden}
+.card .tag{position:absolute;right:6px;top:6px;font-size:16px;background:#000b;padding:0 6px;border-radius:4px}
+.k-keyOrder .pic .ph{background:#6a5428}
+</style>
+<div id="me"><div class="avatar" id="meAv"></div><div id="meName" class="mincho"></div></div>
+<div id="meAp" class="mincho"></div>
+<button id="end" class="mincho">終了</button>
+<div id="meCounts"></div>
+<div id="turnInfo"></div>
+<div id="hand"></div>
+
+<style>
+.overlay{position:absolute;inset:0;background:#000c;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px}
+.overlay[hidden]{display:none}
+.overlay h3{margin:0;font-size:40px}
+.opts{display:flex;gap:24px;flex-wrap:wrap;justify-content:center;max-width:1900px}
+.optc{position:relative;width:300px;min-height:120px;padding:18px;border:3px solid #d8d0c4;border-radius:10px;background:#1b1a1c;font-size:26px;text-align:left}
+.optc svg{width:100%;height:auto;display:block;margin-bottom:8px}
+.optc p{margin:6px 0 0;font-size:20px;color:var(--dim)}
+.btnx{padding:16px 40px;border:2px solid #8c7f70;border-radius:40px;font-size:28px;background:#1a1714}
+.menu{width:900px;background:#17110f;border:2px solid #6b5a46;border-radius:16px;padding:30px;display:grid;gap:18px}
+.menu label{display:flex;gap:16px;align-items:center;font-size:26px}
+.menu select{flex:1;font:inherit;font-size:24px;background:#0c0908;color:var(--ink);border:1px solid #6b5a46;border-radius:10px;padding:10px}
+.menu .row{display:flex;gap:16px;flex-wrap:wrap}
+#log{position:absolute;left:24px;top:170px;width:560px;max-height:170px;overflow:auto;font-size:19px;color:var(--dim);z-index:3;background:#0007;border-radius:10px;padding:8px 12px;margin:0;list-style:none}
+#log[hidden]{display:none}
+#log li{padding:2px 0;border-bottom:1px solid #fff1}
+#log li:first-child{color:var(--ink)}
+#logBtn{position:absolute;left:28px;top:128px;font-size:20px;color:var(--dim);z-index:3}
+#msg{position:absolute;left:50%;top:250px;transform:translateX(-50%);font-size:34px;color:#ffde6a;z-index:5;text-shadow:0 2px 4px #000;pointer-events:none;white-space:nowrap}
+#cancel{position:absolute;left:50%;bottom:300px;transform:translateX(-50%);z-index:6}
+#cancel[hidden]{display:none}
+</style>
+<button id="logBtn">ログ ▾</button>
+<ul id="log"></ul>
+<div id="msg"></div>
+<button class="btnx" id="cancel" hidden>やめる</button>
+<div class="overlay" id="pick" hidden></div>
+<div class="overlay" id="menu" hidden>
+  <div class="menu">
+    <h3 class="mincho">設定</h3>
     <label>A <select id="teamA"></select></label>
     <label>B <select id="teamB"></select></label>
     <label>先攻 <select id="first"><option value="r">ランダム</option><option value="0">A</option><option value="1">B</option></select></label>
-    <button id="new" class="btn">新しい対戦</button>
+    <div class="row"><button class="btnx" id="new">新しい対戦</button><button class="btnx" id="undo">1手戻す</button><button class="btnx" id="close">閉じる</button></div>
+    <p style="font-size:20px;color:var(--dim);margin:0">試作のキャラ10体・キーオーダー6・運命の札8だけで動く確認用。敵も味方も自分で操作し、番の側が左に来る。キャラの四角と運命の札の紋章はオリジナルの仮の絵。仕様は仮決めを含む。</p>
   </div>
-</header>
-<p class="small">試作のキャラ10体・キーオーダー6・運命の札8だけで動く確認用です。敵も味方も自分で操作します。仕様は仮決めを含みます。</p>
+</div>
 
-<style>
-main{max-width:1240px;margin:0 auto;padding:10px 12px 40px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
-@media(min-width:980px){main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
-#status{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;font-size:14px;color:var(--dim)}
-#status strong{color:var(--ink);font-size:20px}
-.ap{color:var(--gold);font-size:22px}
-.side{border:1px solid var(--line);border-radius:14px;padding:8px;background:#1d1123}
-.side.active{border-color:var(--rose);box-shadow:0 0 0 1px var(--rose) inset}
-.side h2{margin:0 4px 6px;font-size:16px;display:flex;gap:10px;align-items:baseline}
-.side h2 span{font-size:12px;color:var(--dim);font-weight:400}
-.units{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.unit{text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;min-height:120px}
-.unit:disabled{cursor:default;opacity:1}
-.unit b{font-size:13px;line-height:1.2}
-.unit small{font-size:11px;color:var(--dim)}
-.unit.dead{opacity:.45}
-.unit.tgt{border-color:var(--tgt);box-shadow:0 0 0 2px var(--tgt);cursor:pointer}
-.bar{position:relative;height:16px;border-radius:5px;background:#120a16;overflow:hidden}
-.bar span{position:absolute;inset:0 auto 0 0;display:block}
-.hp span{background:var(--hp)}.md span{background:var(--md)}
-.bar em{position:relative;font-style:normal;font-size:11px;padding-left:4px;color:#fff;text-shadow:0 0 3px #000}
-.fate{font-size:11px;color:var(--gold)}
-.chips{display:flex;flex-wrap:wrap;gap:3px}
-.chips i{font-style:normal;font-size:11px;background:#3a2344;border-radius:5px;padding:0 4px}
-@media(max-width:600px){.units{gap:4px}.unit{padding:4px}.unit b{font-size:12px}}
-</style>
-<main>
-  <section id="board">
-    <div id="status"></div>
-    <div id="side1" class="side"></div>
-    <div id="bursts"></div>
-    <div id="panel" hidden></div>
-    <div id="side0" class="side"></div>
-  </section>
-
-<style>
-#handTitle{margin:4px 0 6px;font-size:15px;font-weight:700;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#hand{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
-.card,.burst,.opt{text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;min-height:44px}
-.card{position:relative;padding-left:38px}
-.card:disabled{opacity:.45;cursor:default}
-.card.sel,.burst.sel{border-color:var(--rose);box-shadow:0 0 0 2px var(--rose)}
-.card .cost{position:absolute;left:8px;top:8px;width:24px;height:24px;border-radius:50%;background:var(--gold);color:#241500;font-weight:900;display:grid;place-items:center;font-size:13px}
-.card b,.burst b{display:block;font-size:14px}
-.card small{display:block;font-size:11px;color:var(--dim)}
-.card p,.burst p,.opt p{margin:4px 0 0;font-size:12px;color:var(--dim)}
-.k-keyOrder{background:#2b1f12}.k-fate{background:#132433}.k-attack{background:#2f1520}
-#bursts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
-.burst{border-color:var(--md);background:#2b1838}
-#panel{margin:8px 0;padding:10px;border:1px solid var(--rose);border-radius:12px;background:#2a1520;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-#panel h3{width:100%;margin:0;font-size:14px}
-#panel[hidden]{display:none}
-.opt.go{border-color:var(--rose)}
-.actions{display:flex;gap:8px;margin:10px 0}
-.actions .btn{flex:1}
-#log{list-style:none;margin:0;padding:0;font-size:13px;color:var(--dim);max-height:60vh;overflow:auto}
-#log li{padding:4px 0;border-bottom:1px solid var(--line)}
-#log li:first-child{color:var(--ink)}
-.empty{color:var(--dim)}
-</style>
-  <section>
-    <div class="actions"><button id="end" class="btn main">ターン終了</button><button id="undo" class="btn">1手戻す</button></div>
-    <div id="handTitle"></div>
-    <div id="hand"></div>
-    <h3 style="margin:16px 0 6px;font-size:15px">ログ(新しい順)</h3>
-    <ul id="log"></ul>
-  </section>
-</main>
+</div></div>
 <script>/*BUNDLE*/</script>
 </body>
 </html>
