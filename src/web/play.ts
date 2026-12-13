@@ -25,7 +25,6 @@ const X_ME = [758, 570, 380, 188], Y_ME = [632, 640, 648, 655];
 const X_OP = [1163, 1353, 1542, 1733], Y_OP = [632, 640, 648, 656];
 const HAND_TOP = 812, HAND_W = 1300, CARD_W = 232, CARD_H = 350;
 const PLAY_LINE = HAND_TOP - 80; // 対象なしのカードは、指がここより上で離すと使う(プレートの下端より上)
-const DRAG_SCALE = 0.85, DRAG_UP = CARD_H * 0.72; // ドラッグ中のカード:少し小さく、指の少し上
 
 let g: GameState;
 let history: GameState[] = [];
@@ -58,6 +57,7 @@ const colorOf = (defId: number, owner: number) => CARDS[defId].kind === "fate" ?
 function cpuTick() {
   clearTimeout(cpuTimer);
   if (!g || g.winner !== -1 || !isCpu(g.active) || !$("menu").hidden) return;
+  if (peek !== null) { cpuTimer = setTimeout(cpuTick, 300) as unknown as number; return; } // 手札を押して読んでいる間は待つ
   const wait = Math.max(800, holdUntil - Date.now()); // キャラの詳細を見ている間は待つ
   cpuTimer = setTimeout(() => {
     if (g.winner !== -1 || !isCpu(g.active)) return;
@@ -68,7 +68,7 @@ function cpuTick() {
 
 // ---------- 画面の大きさ(縦持ちはステージを90度回す) ----------
 function fit() {
-  const st = $("stage"), w = innerWidth, h = innerHeight;
+  const st = $("stage"), w = visualViewport?.width ?? innerWidth, h = visualViewport?.height ?? innerHeight;
   const rot = h > w;
   const s = rot ? Math.min(h / 1920, w / 1080) : Math.min(w / 1920, h / 1080);
   st.style.transform = `translate(-50%,-50%)${rot ? " rotate(90deg)" : ""} scale(${s})`;
@@ -267,14 +267,15 @@ function handPos(i: number, n: number) {
   const step = n > 1 ? Math.min(CARD_W + 8, (HAND_W - CARD_W) / (n - 1)) : 0;
   const left = (HAND_W - (step * (n - 1) + CARD_W)) / 2 + step * i;
   const m = i - (n - 1) / 2;
-  return { left, top: m * m * 3, rot: n > 1 ? m * 2.2 : 0 };
+  return { left, top: Math.min(24, m * m * 1.5), rot: n > 1 ? m * 2.2 : 0 };
 }
 
 function renderBanner() {
   const b = $("banner");
   let html = "";
-  if (peek !== null) { // 押して読んでいる(使えない・相手の番)
-    const c = g.players[viewSide].hand[peek];
+  const pc = peek !== null ? g.players[viewSide].hand[peek] : undefined;
+  if (pc) { // 押して読んでいる(使えない・相手の番)
+    const c = pc;
     html = `<b class="mc">${esc(CARDS[c.defId].name)}</b><span>${esc(textOf(c.defId))}</span><em>${canAct() ? "今は使えません" : "相手の番"}</em>`;
   }
   if (!html && note && Date.now() < noteUntil) html = note;
@@ -443,24 +444,24 @@ function keyCard(i: number) {
 function tapAgain() {
   const a = readyNoTarget(selActs());
   if (a !== null) return act(a);
-  if (needsChoice()) { choiceOpen = true; return render(); }
+  if (needsChoice() && selActs().some((x) => aTarget(x) < 0)) { choiceOpen = true; return render(); } // 対象なしの選択肢がある時だけ
   clearSel(); syncSel();
 }
 
 // ---------- 押す・ドラッグ(手札) ----------
-let drag: { id: number; i: number; x0: number; y0: number; moved: boolean; wasSel: boolean; targets: number[] } | null = null;
+let drag: { id: number; i: number; x0: number; y0: number; moved: boolean; wasSel: boolean; targets: number[]; hasNoTarget: boolean } | null = null;
 /** 対象の黄色い輪の中心(ステージの座標) */
 function ringCenter(u: number): [number, number] {
   const left = (u >> 2) === viewSide, slot = u & 3;
   return [(left ? X_ME : X_OP)[slot], (left ? Y_ME : Y_OP)[slot] - 118];
 }
-/** 指(sx, sy)で当たる対象。横は一番近い輪(±115)、縦は指先が輪に重なる所からカードが輪に重なる所まで(輪 −120〜+260) */
+/** 指(sx, sy)で当たる対象。横は一番近い輪(±115)、縦は指先が輪に重なる所からカードが輪に重なる所まで(輪 −120〜+220。ただし PLAY_LINE より下=手札の近くはキャンセル) */
 function hitTarget(sx: number, sy: number, targets: number[]): number {
   let best = -1, bd = 116;
   for (const u of targets) {
     const [x, y] = ringCenter(u);
     const dx = Math.abs(x - sx);
-    if (dx < bd && sy >= y - 120 && sy <= y + 260) { bd = dx; best = u; }
+    if (dx < bd && sy >= y - 120 && sy <= Math.min(y + 220, PLAY_LINE)) { bd = dx; best = u; }
   }
   return best;
 }
@@ -475,7 +476,7 @@ function floatCard(i: number, big: boolean) {
 function placeFloat(sx: number, sy: number, big: boolean) {
   const f = $("float");
   if (big) { f.style.left = `${Math.max(10, Math.min(W - 350, sx - 170))}px`; f.style.top = `${HAND_TOP - 560}px`; }
-  else { f.style.left = `${sx - CARD_W / 2}px`; f.style.top = `${sy - DRAG_UP - CARD_H * (1 - DRAG_SCALE)}px`; }
+  else { f.style.left = `${sx - CARD_W / 2}px`; f.style.top = `${sy - CARD_H - 24}px`; } // 0.85 倍は下端基準なので、下端が指の 24px 上
 }
 document.addEventListener("pointerdown", (e) => {
   if (e.isPrimary) swallowAt = 0; // 新しく押した:この後の click は本物
@@ -490,8 +491,9 @@ document.addEventListener("pointerdown", (e) => {
   if (!usable) peek = i; // 使えないカード・相手の番:押している間だけ読む(選ばない・光らせない)
   syncSel(); // DOM は作り直さない
   const targets: number[] = [];
-  if (usable) for (const a of selActs()) if (aTarget(a) >= 0) targets.push(aTarget(a));
-  drag = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, moved: false, wasSel, targets };
+  const cand = usable ? selActs() : [];
+  for (const a of cand) if (aTarget(a) >= 0) targets.push(aTarget(a));
+  drag = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, moved: false, wasSel, targets, hasNoTarget: cand.some((a) => aTarget(a) < 0) };
   const [sx, sy] = toStage(e.clientX, e.clientY);
   floatCard(i, true);
   placeFloat(sx, sy, true); // 押している間は大きいカード(実機と同じ)
@@ -508,7 +510,7 @@ document.addEventListener("pointermove", (e) => {
   placeFloat(sx, sy, false);
   const t = hitTarget(sx, sy, drag.targets);
   for (const el of document.querySelectorAll<HTMLElement>(".unit[data-u]")) el.classList.toggle("hov", Number(el.dataset.u) === t);
-  const ready = !drag.targets.length && sy < PLAY_LINE; // 対象なし:今離せば使う
+  const ready = drag.hasNoTarget && sy < PLAY_LINE; // 対象なし(の選択肢がある):今離せば使う
   $("float").classList.toggle("ready", ready || t >= 0);
 });
 function endDrag(e: PointerEvent, cancel: boolean) {
@@ -532,7 +534,7 @@ function endDrag(e: PointerEvent, cancel: boolean) {
     if (as.length === 1) return act(as[0]);
     if (as.length > 1) { dropTarget = t; choiceOpen = true; return render(); } // 選択肢を選んだら、この対象に使う
   }
-  if (sy < PLAY_LINE) { // 盤面まで上げて離した
+  if (sy < PLAY_LINE && d.hasNoTarget) { // 盤面まで上げて離した(対象なしの手がある時だけ)
     const a = readyNoTarget(cand);
     if (a !== null) return act(a);
     if (needsChoice()) { choiceOpen = true; return render(); }
