@@ -292,7 +292,10 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   let applyComa = false;
   if (kind === DK.Paralyze || kind === DK.ParalyzePoison) { if (gs(g, t, S.Paralyze) > 0) b *= 2; }
   else if (kind === DK.Entangle) { if (gs(g, t, S.Entangle) > 0) b *= 2; }
-  else if (kind === DK.Coma) { if (gs(g, t, S.ComaResist) > 0) b *= 2; else applyComa = true; }
+  else if (kind === DK.Coma) {
+    // ユーザー:昏睡も奇数・偶数。2回目は耐性で昏睡が無効・ダメージ2倍、3回目はまた昏睡
+    if (gs(g, t, S.ComaResist) > 0) { b *= 2; ss(g, t, S.ComaResist, 0); } else applyComa = true;
+  }
 
   let final: number;
   if (!active) final = b;
@@ -794,6 +797,9 @@ function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number) {
     g.players[ctx.side].ap += cost;
     return;
   }
+  // 罪の印は運命の札を付けた時にも発動(ユーザー)
+  const sin = gs(g, u, S.SinMark);
+  if (sin > 0) { tickDamage(ctx, u, sin); if (!alive(g, u)) return; }
   // 札を変えると失う状態
   ss(g, u, S.Countdown, 0);
   ss(g, u, S.BlissfulSleep, 0);
@@ -810,7 +816,7 @@ function doBurst(g: GameState, u: number, args: PlayArgs) {
   CHAR_LIST[g.charIds[u]].burst.play(ctx, args);
   if (g.winner !== -1) return;
   const seal = gs(g, u, S.MadnessSeal);
-  if (seal > 0 && alive(g, u)) { ss(g, u, S.MadnessSeal, 0); tickDamage(ctx, u, seal); }
+  if (seal > 0 && alive(g, u)) tickDamage(ctx, u, seal); // 発動しても消えない(ユーザー)
   checkWin(g);
 }
 

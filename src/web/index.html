@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>忘却前夜 試作対戦</title>
+<meta name="claude:search" content="カードバトル「忘却前夜」の対人戦を、敵も味方も一人で操作して試せる確認用の対戦ページ。上下に4体ずつの覚醒体が並び、手札のカードを押して対象を選び、狂気解放やターン終了を進める。暗い紫の盤面に、ライフと狂気のバーと状態のチップが出る。ホットシート形式のターン制カードゲーム。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#170d1c;--panel:#24152b;--line:#3d2847;--ink:#f3eaf6;--dim:#b8a5c2;--rose:#ff8fa3;--gold:#f2c14e;--hp:#5fd38d;--md:#c98bff;--tgt:#ff8fa3}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:14px 16px 10px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:22px;font-weight:900;letter-spacing:.02em}
+h1 span{color:var(--rose)}
+#setup{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--dim)}
+select{font:inherit;font-size:16px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:100%}
+.btn,.ghost{border-radius:10px;padding:10px 14px;min-height:44px;border:1px solid var(--line);background:var(--panel)}
+.btn.main{background:var(--rose);color:#2a0d16;border-color:var(--rose);font-weight:700}
+.ghost{background:transparent;font-size:13px;min-height:36px;padding:6px 10px}
+.small{font-size:12px;color:var(--dim);padding:0 16px;margin:6px 0 0}
+</style>
+<header>
+  <h1>忘却前夜 <span>試作対戦</span></h1>
+  <div id="setup">
+    <label>A <select id="teamA"></select></label>
+    <label>B <select id="teamB"></select></label>
+    <label>先攻 <select id="first"><option value="r">ランダム</option><option value="0">A</option><option value="1">B</option></select></label>
+    <button id="new" class="btn">新しい対戦</button>
+  </div>
+</header>
+<p class="small">試作のキャラ10体・キーオーダー6・運命の札8だけで動く確認用です。敵も味方も自分で操作します。仕様は仮決めを含みます。</p>
+
+<style>
+main{max-width:1240px;margin:0 auto;padding:10px 12px 40px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:980px){main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+#status{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;font-size:14px;color:var(--dim)}
+#status strong{color:var(--ink);font-size:20px}
+.ap{color:var(--gold);font-size:22px}
+.side{border:1px solid var(--line);border-radius:14px;padding:8px;background:#1d1123}
+.side.active{border-color:var(--rose);box-shadow:0 0 0 1px var(--rose) inset}
+.side h2{margin:0 4px 6px;font-size:16px;display:flex;gap:10px;align-items:baseline}
+.side h2 span{font-size:12px;color:var(--dim);font-weight:400}
+.units{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.unit{text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;min-height:120px}
+.unit:disabled{cursor:default;opacity:1}
+.unit b{font-size:13px;line-height:1.2}
+.unit small{font-size:11px;color:var(--dim)}
+.unit.dead{opacity:.45}
+.unit.tgt{border-color:var(--tgt);box-shadow:0 0 0 2px var(--tgt);cursor:pointer}
+.bar{position:relative;height:16px;border-radius:5px;background:#120a16;overflow:hidden}
+.bar span{position:absolute;inset:0 auto 0 0;display:block}
+.hp span{background:var(--hp)}.md span{background:var(--md)}
+.bar em{position:relative;font-style:normal;font-size:11px;padding-left:4px;color:#fff;text-shadow:0 0 3px #000}
+.fate{font-size:11px;color:var(--gold)}
+.chips{display:flex;flex-wrap:wrap;gap:3px}
+.chips i{font-style:normal;font-size:11px;background:#3a2344;border-radius:5px;padding:0 4px}
+@media(max-width:600px){.units{gap:4px}.unit{padding:4px}.unit b{font-size:12px}}
+</style>
+<main>
+  <section id="board">
+    <div id="status"></div>
+    <div id="side1" class="side"></div>
+    <div id="bursts"></div>
+    <div id="panel" hidden></div>
+    <div id="side0" class="side"></div>
+  </section>
+
+<style>
+#handTitle{margin:4px 0 6px;font-size:15px;font-weight:700;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#hand{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.card,.burst,.opt{text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;min-height:44px}
+.card{position:relative;padding-left:38px}
+.card:disabled{opacity:.45;cursor:default}
+.card.sel,.burst.sel{border-color:var(--rose);box-shadow:0 0 0 2px var(--rose)}
+.card .cost{position:absolute;left:8px;top:8px;width:24px;height:24px;border-radius:50%;background:var(--gold);color:#241500;font-weight:900;display:grid;place-items:center;font-size:13px}
+.card b,.burst b{display:block;font-size:14px}
+.card small{display:block;font-size:11px;color:var(--dim)}
+.card p,.burst p,.opt p{margin:4px 0 0;font-size:12px;color:var(--dim)}
+.k-keyOrder{background:#2b1f12}.k-fate{background:#132433}.k-attack{background:#2f1520}
+#bursts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.burst{border-color:var(--md);background:#2b1838}
+#panel{margin:8px 0;padding:10px;border:1px solid var(--rose);border-radius:12px;background:#2a1520;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#panel h3{width:100%;margin:0;font-size:14px}
+#panel[hidden]{display:none}
+.opt.go{border-color:var(--rose)}
+.actions{display:flex;gap:8px;margin:10px 0}
+.actions .btn{flex:1}
+#log{list-style:none;margin:0;padding:0;font-size:13px;color:var(--dim);max-height:60vh;overflow:auto}
+#log li{padding:4px 0;border-bottom:1px solid var(--line)}
+#log li:first-child{color:var(--ink)}
+.empty{color:var(--dim)}
+</style>
+  <section>
+    <div class="actions"><button id="end" class="btn main">ターン終了</button><button id="undo" class="btn">1手戻す</button></div>
+    <div id="handTitle"></div>
+    <div id="hand"></div>
+    <h3 style="margin:16px 0 6px;font-size:15px">ログ(新しい順)</h3>
+    <ul id="log"></ul>
+  </section>
+</main>
+<script>/*BUNDLE*/</script>
+</body>
+</html>

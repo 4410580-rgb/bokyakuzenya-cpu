@@ -148,7 +148,7 @@ card({ key: "ジェンキン/3①", name: "三つ刃の棘", kind: "skill", cost
     void r;
     if (alive(ctx.g, a.target)) applyStatus(ctx.g, a.target, S.Bleed, 8);
   } });
-card({ key: "ジェンキン/3②", name: "街頭の仲間", kind: "skill", cost: 3, choices: 3, target: "none",
+card({ key: "ジェンキン/3②", name: "街頭の仲間", kind: "skill", cost: 3, choices: 3, choiceLabels: ["疫病鼠×3", "帯電鼠×3", "痴呆鼠×3"], target: "none",
   play(ctx, a) { for (let i = 0; i < 3; i++) gainCard(ctx.g, ctx.side, cardId(RATS[a.choice]), ctx.self); } });
 card({ key: "ジェンキン/3③", name: "鼠たちの王", kind: "skill", cost: 3, prepare: 1, target: "none",
   play(ctx) { addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Madness, sourceUnit: ctx.self, targetUnit: ctx.self, effectId: DELAY_JENKIN, value: 100 }); } });
@@ -180,14 +180,14 @@ char({ key: "オレッタ", name: "オレッタ", attr: "凶星", hp: 86, skills
   } } });
 
 // ===== 祝福 =====
-card({ key: "液化する虚無", name: "液化する虚無", kind: "skill", derived: true, cost: 0, choices: 2,
+card({ key: "液化する虚無", name: "液化する虚無", kind: "skill", derived: true, cost: 0, choices: 2, choiceLabels: ["味方を15回復", "敵に10ダメージ"],
   target: (ch) => (ch === 0 ? "ally" : "enemy"),
   play(ctx, a) { if (a.choice === 0) heal(ctx, a.target, 15); else hit(ctx, a.target, 10); } });
-card({ key: "溶壊・ドール/1①", name: "先見の明", kind: "skill", cost: 1, choices: 2, target: "none",
+card({ key: "溶壊・ドール/1①", name: "先見の明", kind: "skill", cost: 1, choices: 2, choiceLabels: ["行動力+2", "1枚引く"], target: "none",
   play(ctx, a) { if (a.choice === 0) ctx.g.players[ctx.side].ap += 2; else draw(ctx.g, ctx.side, 1); } });
-card({ key: "溶壊・ドール/1②", name: "特別製剤", kind: "skill", cost: 1, choices: 2, target: "none",
+card({ key: "溶壊・ドール/1②", name: "特別製剤", kind: "skill", cost: 1, choices: 2, choiceLabels: ["味方全員に狂気10", "味方全員にシールド10"], target: "none",
   play(ctx, a) { for (const u of livingOf(ctx.g, ctx.side)) { if (a.choice === 0) gainMadness(ctx.g, u, 10); else addShield(ctx, u, 10); } } });
-card({ key: "溶壊・ドール/3", name: "人間性観察", kind: "skill", cost: 3, choices: 2, target: "none",
+card({ key: "溶壊・ドール/3", name: "人間性観察", kind: "skill", cost: 3, choices: 2, choiceLabels: ["味方全員を15回復", "敵全員に10ダメージ"], target: "none",
   play(ctx, a) {
     if (a.choice === 0) for (const u of livingOf(ctx.g, ctx.side)) heal(ctx, u, 15);
     else hitAllEnemies(ctx, 10);

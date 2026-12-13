@@ -2,6 +2,8 @@
 // ユーザー確認(2026-12-14 03:16〜):特効・一時的な特効・特効減少・カウントダウン・一期一会・成長は解除不可。
 // 罪の印・行動力の前借りはデバフだがデバフ解除で消えない。バリアはバフ解除で消える。羽の種は解除できる。
 // カード阻害・狂気封印はデバフで解除できる。死亡→復活したキャラは状態が全部リセットされる。
+// 消える時は全部「持ち主(付けられた側)から見た」時点(ユーザー 03:2x):鈍化・重傷・虚無・認知錯乱・カード阻害・狂気封印は持ち主のターン終了、
+// 挑発・軟化・堅固・弱点は持ち主の次のターン開始、出血は持ち主のターン終了に発動。昏睡は麻痺と同じく1回目で昏睡・2回目で耐性(無効+2倍)・3回目でまた昏睡
 // 「ミューズ確認」= 仮決め
 import { S } from "../types.ts";
 
@@ -60,8 +62,8 @@ def(S.OnceInLifetime, { kind: Kind.Buff, removable: false, expire: Expire.Never,
 def(S.Growth, { kind: Kind.Buff, removable: false, expire: Expire.Never, max: 0 });
 def(S.FeatherSeed, { kind: Kind.Buff, removable: true, expire: Expire.Never, max: 0 });
 def(S.Confusion, { kind: Kind.Debuff, removable: false, expire: Expire.OwnTurnEnd, max: 1 });
-def(S.CardInhibit, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 0 }); // 消える時はミューズ確認
-def(S.MadnessSeal, { kind: Kind.Debuff, removable: true, expire: Expire.Never, max: 0 }); // 狂気解放の後に発動して消える
+def(S.CardInhibit, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 0 });
+def(S.MadnessSeal, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 0 }); // 狂気解放の後に発動しても消えない。持ち主のターン終了で消す(ユーザー)
 def(S.DeathMatch, { kind: Kind.Other, removable: false, expire: Expire.Never, max: 2 });
 def(S.ApBorrow, { kind: Kind.Debuff, removable: false, expire: Expire.Never, max: 0 });
 

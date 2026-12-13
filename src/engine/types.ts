@@ -189,6 +189,8 @@ export interface CardDef {
   phantom?: boolean; // 幻影
   retain?: boolean; // 保有(手札で働く。自分では使えない)
   choices?: number; // 選択肢の数(既定 1)
+  choiceLabels?: string[];
+  text?: string; // 効果文(表示用)
   target: TargetSpec | ((choice: number) => TargetSpec);
   play: (ctx: Ctx, a: PlayArgs) => void;
   /** 運命の札の hook(装備時に働く) */
@@ -225,6 +227,7 @@ export interface CharDef {
   burst: {
     target: TargetSpec | ((choice: number) => TargetSpec);
     choices?: number;
+    text?: string;
     play: (ctx: Ctx, a: PlayArgs) => void;
   };
 }
