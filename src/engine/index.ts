@@ -4,6 +4,7 @@ import "./defs/chars.ts";
 import "./defs/fates.ts";
 import "./defs/guard.ts";
 import "./defs/fighter.ts";
+import "./defs/wisdom.ts";
 
 export * from "./types.ts";
 export * from "./core.ts";
