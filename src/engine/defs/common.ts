@@ -57,7 +57,7 @@ card({
       const id = pool[rand(g, pool.length)];
       if (!opts.includes(id)) opts.push(id);
     }
-    g.pending = { kind: "pickKeyOrder", side: ctx.side, sourceUnit: -1, options: opts, costZero: false };
+    if (opts.length) g.pending = { kind: "pickKeyOrder", side: ctx.side, sourceUnit: -1, options: opts, costZero: false };
   },
 });
 

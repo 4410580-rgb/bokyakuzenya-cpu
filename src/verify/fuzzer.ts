@@ -1,6 +1,6 @@
 // 不変条件の Fuzzer:ランダムな合法手で大量に対戦させ、壊れた状態がないか調べる(src/ai は import しない)
 import {
-  newGame, legalActions, step, cloneGame, gu, gs, alive, U, S, CARDS, type GameState, type Team,
+  newGame, legalActions, step, cloneGame, gu, gs, alive, handLimit, U, S, CARDS, type GameState, type Team,
 } from "../engine/index.ts";
 import { nextU32 } from "../engine/rng.ts";
 
@@ -17,12 +17,16 @@ export function checkInvariants(g: GameState): string[] {
     if (gs(g, u, S.Charge) > 5) e.push(`u${u} 蓄力=${gs(g, u, S.Charge)}`);
     if (gs(g, u, S.Slow) > 3) e.push(`u${u} 鈍化=${gs(g, u, S.Slow)}`);
     for (let s = 0; s < S.NUM; s++) if (gs(g, u, s) < 0) e.push(`u${u} 状態${s}=${gs(g, u, s)}`);
+    if (!alive(g, u)) {
+      if (sh !== 0 || md !== 0 || gu(g, u, U.FateDefId) !== 0) e.push(`u${u} 死亡なのにシールド・狂気・札が残る`);
+      for (let s = 0; s < S.NUM; s++) if (s !== S.DeathMatch && gs(g, u, s) !== 0) e.push(`u${u} 死亡なのに状態${s}=${gs(g, u, s)}`);
+    }
   }
   for (const side of [0, 1] as const) {
     const p = g.players[side];
     if (p.ap < 0) e.push(`p${side} 行動力=${p.ap}`);
     if (p.apMax < 0 || p.apMax > 10) e.push(`p${side} 上限=${p.apMax}`);
-    if (p.hand.length > 14) e.push(`p${side} 手札=${p.hand.length}`);
+    if (p.hand.length > handLimit(g, side)) e.push(`p${side} 手札=${p.hand.length}/${handLimit(g, side)}`);
     for (const c of [...p.hand, ...p.deck]) {
       if (!CARDS[c.defId]) e.push(`p${side} 不明なカード ${c.defId}`);
       if (c.owner >= 0 && !alive(g, c.owner) && p.hand.includes(c)) e.push(`p${side} 死亡キャラのカードが手札に`);

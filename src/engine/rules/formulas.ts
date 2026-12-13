@@ -18,6 +18,17 @@ export function madnessFromDamage(finalDamage: number, maxHp: number): number {
   return v > 100 ? 100 : v;
 }
 
+/**
+ * 狂気増加の元にするダメージ。ユーザー確認の式は「ceil(基礎ダメージ × 軟化1.25 / 堅固0.5)」(Neon E0 [Q1] B1)。
+ * 基礎が状態異常の2倍の後か前か・攻撃側の補正を含むかはミューズ確認
+ */
+export function madnessBasis(base: number, _final: number, vulnerable: boolean, sturdy: boolean): number {
+  let x = base;
+  if (vulnerable) x = (x * 125) / 100;
+  if (sturdy) x = x / 2;
+  return ceilSafe(x);
+}
+
 export interface DamageFactors {
   base: number;
   flat: number; // 力・カード固有の固定加算

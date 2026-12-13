@@ -124,8 +124,7 @@ export interface PlayerState {
   attacksPlayed: number;
   apSpentThisTurn: number;
   lastSkillDefId: number;
-  skillHistory: number[];
-  ramonnaCursor: number;
+  skillHistory: number[]; // (ターン<<18)|(回収済み印<<16)|defId
   turnsTaken: number; // このプレイヤーが始めたターンの数
 }
 

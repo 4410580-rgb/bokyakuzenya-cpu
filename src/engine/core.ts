@@ -39,7 +39,7 @@ function newPlayer(): PlayerState {
   return {
     ap: 0, apMax: 3, hand: [], deck: [], returnPool: [],
     cardsPlayed: 0, skillsPlayed: 0, attacksPlayed: 0, apSpentThisTurn: 0,
-    lastSkillDefId: 0, skillHistory: [], ramonnaCursor: 0, turnsTaken: 0,
+    lastSkillDefId: 0, skillHistory: [], turnsTaken: 0,
   };
 }
 
@@ -194,6 +194,7 @@ export function applyStatus(g: GameState, u: number, s: S, n: number) {
     ss(g, u, m.opposite, 0); // 相殺
     return;
   }
+  if (s === S.Bleed) n = F.bleedPoints(n, gs(g, u, S.Vulnerable) > 0, gs(g, u, S.WeakPoint) > 0);
   let v = gs(g, u, s) + n;
   if (s === S.Barrier) v = Math.min(v, Math.max(gs(g, u, S.Barrier), F.barrierCap(gs(g, u, S.DeathMatch))));
   else if (m.max > 0) v = Math.min(v, m.max);
@@ -215,6 +216,10 @@ export function cleanse(ctx: Ctx | null, g: GameState, u: number, kind: "buff" |
   const list = kind === "buff" ? REMOVABLE_BUFFS : REMOVABLE_DEBUFFS;
   let n = 0;
   for (const s of list) if (gs(g, u, s) > 0) { ss(g, u, s, 0); n++; }
+  if (kind === "debuff") {
+    const f = fateActive(g, u);
+    f?.fate?.onCleanse?.(ctx ?? { g, side: sideOf(u), self: u, card: null, src: SourceKind.Other }, u, n);
+  }
   return n;
 }
 
@@ -317,6 +322,7 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
     });
   }
   r.final += final;
+  if (active && s >= 0 && gs(g, s, S.PrivateRestNext2x) > 0) ss(g, s, S.PrivateRestNext2x, 0);
 
   // バリア:アクティブダメージを相殺
   if (active && gs(g, t, S.Barrier) > 0) {
@@ -339,24 +345,21 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   r.hpLost += lost;
   const overkill = rest - lost;
 
+  // 倒れたら先に死亡処理(倒れた覚醒体には状態・狂気・反撃を起こさない。仮決め)
+  if (gu(g, t, U.Hp) <= 0 && tryDie(ctx, t, s)) {
+    r.kills++;
+    r.overkill += overkill;
+    if (s >= 0 && alive(g, s)) fateActive(g, s)?.fate?.onKill?.(ctx, s, t, overkill);
+    return;
+  }
   applySideStatus(ctx, t, kind, b, applyComa);
   if (active && final > 0) {
-    gainMadness(g, t, F.madnessFromDamage(final, gu(g, t, U.MaxHp)));
+    const vul = gs(g, t, S.Vulnerable) > 0, stu = gs(g, t, S.Sturdy) > 0;
+    gainMadness(g, t, F.madnessFromDamage(F.madnessBasis(b, final, vul, stu), gu(g, t, U.MaxHp)));
     if (gs(g, t, S.LilyPainMadness) > 0) gainMadness(g, t, 20);
     ss(g, t, S.WeakPoint, 0);
   }
   if (active && s >= 0) onActiveHit(ctx, t, s);
-
-  if (gu(g, t, U.Hp) <= 0) {
-    if (tryDie(ctx, t, s)) {
-      r.kills++;
-      r.overkill += overkill;
-      if (s >= 0) {
-        const f = fateActive(g, s);
-        f?.fate?.onKill?.(ctx, s, t, overkill);
-      }
-    }
-  }
 }
 
 function applySideStatus(ctx: Ctx, t: number, kind: DK, b: number, applyComa: boolean) {
@@ -485,6 +488,35 @@ export function addShield(ctx: Ctx, u: number, base: number): number {
   return n;
 }
 
+/** 補正なし(重傷・死闘だけ効く)の回復・シールド。「同量」系に使う */
+export function healFlat(g: GameState, u: number, n: number): number {
+  if (!alive(g, u) || n <= 0) return 0;
+  return healRaw(g, u, F.calcHealOrShield(n, 0, 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch)));
+}
+export function addShieldFlat(g: GameState, u: number, n: number): number {
+  if (!alive(g, u) || n <= 0) return 0;
+  const v = F.calcHealOrShield(n, 0, 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch));
+  su(g, u, U.Shield, gu(g, u, U.Shield) + v);
+  return v;
+}
+
+// ---------- スキルの履歴(環行・ラモンナ、時を遡る時計) ----------
+export const packHist = (turn: number, used: number, defId: number) => (turn << 18) | (used << 16) | defId;
+export const histTurn = (h: number) => h >>> 18;
+export const histUsed = (h: number) => (h >>> 16) & 3;
+export const histDef = (h: number) => h & 0xffff;
+/** 前のターン以前の履歴から、新しい順にまだ回収していないものを n 件取る(bit = 1:ラモンナ、2:時計) */
+export function takeHistory(g: GameState, side: Side, n: number, bit: number): number[] {
+  const h = g.players[side].skillHistory;
+  const out: number[] = [];
+  for (let i = h.length - 1; i >= 0 && out.length < n; i--) {
+    if (histTurn(h[i]) >= g.turn || histUsed(h[i]) & bit) continue;
+    h[i] = h[i] | (bit << 16);
+    out.push(histDef(h[i]));
+  }
+  return out;
+}
+
 // ---------- 死亡・復活 ----------
 function tryDie(ctx: Ctx, u: number, killer: number): boolean {
   const g = ctx.g;
@@ -500,7 +532,7 @@ function tryDie(ctx: Ctx, u: number, killer: number): boolean {
 function kill(ctx: Ctx, u: number) {
   const g = ctx.g;
   const side = sideOf(u);
-  const fateId = gu(g, u, U.FateDefId);
+  const fateId = gs(g, u, S.FateDisabledThisTurn) > 0 ? 0 : gu(g, u, U.FateDefId);
   su(g, u, U.Alive, 0); su(g, u, U.Hp, 0); su(g, u, U.Shield, 0); su(g, u, U.Madness, 0);
   su(g, u, U.FateDefId, 0); su(g, u, U.FateCounter, 0); su(g, u, U.FateTurnUsed, 0);
   const dm = gs(g, u, S.DeathMatch);
@@ -611,12 +643,9 @@ export function discardWhere(ctx: Ctx, side: Side, pred: (c: CardInst) => boolea
 }
 
 function buriedPainShield(ctx: Ctx, c: CardInst) {
-  const g = ctx.g;
-  const f = frontOf(g, enemySide(sideOf(c.owner >= 0 ? c.owner : ctx.side * 4) as Side));
   // 埋もれた痛みを付けた側の前列にシールド(仮決め)
-  const target = frontOf(g, c.buriedPainSide as Side);
-  if (target >= 0) su(g, target, U.Shield, gu(g, target, U.Shield) + c.buriedPain);
-  void f;
+  const target = frontOf(ctx.g, c.buriedPainSide as Side);
+  if (target >= 0) addShieldFlat(ctx.g, target, c.buriedPain);
 }
 
 // ---------- 遅延 ----------
@@ -754,7 +783,7 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   const ctx: Ctx = { g, side, self, card: c, src: srcKindOf(d) };
   if (self >= 0 && gs(g, self, S.SayaNextCostMinus2) > 0 && d.cost !== "null" && d.cost !== "x") ss(g, self, S.SayaNextCostMinus2, 0);
   if (self >= 0 && gs(g, self, S.CardInhibit) > 0) tickDamage(ctx, self, gs(g, self, S.CardInhibit));
-  if (g.winner !== -1) return;
+  if (g.winner !== -1 || (self >= 0 && !alive(g, self))) return;
 
   if (d.kind === "fate") {
     equipFate(ctx, c, args.target, cost);
@@ -767,13 +796,12 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
     ss(g, self, S.Charge, 0);
     if (gs(g, self, S.RotanBuff) === 1) ss(g, self, S.RotanBuff, 2);
   }
-  if (self >= 0 && gs(g, self, S.PrivateRestNext2x) > 0 && ctx.src !== SourceKind.Other) ss(g, self, S.PrivateRestNext2x, 0);
   p.cardsPlayed++;
   if (isAtk) p.attacksPlayed++;
   if (d.kind === "skill") {
     p.skillsPlayed++;
     p.lastSkillDefId = c.defId;
-    p.skillHistory.push(c.defId);
+    p.skillHistory.push(packHist(g.turn, 0, c.defId));
   }
   // 幻影:他のカードを使うたびに次の消費-1
   for (const h of p.hand) if (CARDS[h.defId].phantom || h.flags & CardFlag.Phantom) h.phantomDisc++;
@@ -824,12 +852,10 @@ function resolvePending(g: GameState, i: number) {
   const pd = g.pending!;
   g.pending = null;
   const defId = pd.options[i];
-  if (defId) gainCard(g, pd.side, defId, CARDS[defId].kind === "keyOrder" ? -1 : pd.sourceUnit, 0);
-  const p = g.players[pd.side];
-  if (pd.costZero && p.hand.length) {
-    const c = p.hand[p.hand.length - 1];
-    if (c.defId === defId) { const d = CARDS[defId]; if (typeof d.cost === "number") c.costMod = -d.cost; }
-  }
+  if (!defId) return;
+  const c = gainCard(g, pd.side, defId, CARDS[defId].kind === "keyOrder" ? -1 : pd.sourceUnit, 0);
+  const d = CARDS[defId];
+  if (c && pd.costZero && typeof d.cost === "number") c.costMod = -d.cost;
 }
 
 // ---------- ターン ----------
@@ -910,7 +936,7 @@ function endTurn(g: GameState) {
   const keep: CardInst[] = [];
   for (const c of p.hand) {
     const d = CARDS[c.defId];
-    if (d.phantom || c.flags & CardFlag.Phantom) continue;
+    if (d.phantom || c.flags & CardFlag.Phantom) { if (c.buriedPain > 0) buriedPainShield(ctx, c); continue; }
     if (d.prepare && typeof d.cost === "number") {
       c.costMod = Math.max(-d.cost, c.costMod - d.prepare);
     }

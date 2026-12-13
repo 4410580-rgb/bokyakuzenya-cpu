@@ -48,13 +48,12 @@ card({ key: "活性", name: "活性", kind: "fate", cost: 3, target: "allyAny", 
   } });
 
 const DELAY_SAIL = registerDelayed((ctx, d) => {
-  const u = d.targetUnit;
-  if (!alive(ctx.g, u)) return;
-  const n = cleanse(null, ctx.g, u, "debuff");
-  if (n === 0) heal({ ...ctx, self: u }, u, 10);
+  if (alive(ctx.g, d.targetUnit)) cleanse({ ...ctx, self: d.targetUnit }, ctx.g, d.targetUnit, "debuff");
 });
 card({ key: "導きの帆", name: "導きの帆", kind: "fate", cost: 3, target: "allyAny", play() {},
   fate: {
+    // 自身がデバフを解除する時、解除できるデバフがなければ10回復
+    onCleanse: (ctx, u, removed) => { if (removed === 0) heal({ ...ctx, self: u }, u, 10); },
     onTurnEnd: (ctx, u) => addDelayed(ctx.g, { side: sideOf(u), kind: DelayedKind.Other, sourceUnit: u, targetUnit: u, effectId: DELAY_SAIL, value: 0 }),
   } });
 

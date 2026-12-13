@@ -4,7 +4,7 @@ import { card, char, cardId, CARDS, CHAR_LIST } from "../registry.ts";
 import {
   hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive,
   livingOf, heal, addShield, loseLife, rand, DK, addDelayed, registerDelayed, gainCard, extremeOf, cleanse,
-  unitsOf, revive, deadCount, sideOf, makeCard, discardWhere,
+  unitsOf, revive, deadCount, sideOf, makeCard, discardWhere, takeHistory, healFlat, addShieldFlat,
 } from "../core.ts";
 import { atkOpts } from "./common.ts";
 
@@ -17,7 +17,7 @@ card({
     const t = extremeOf(ctx.g, enemySide(ctx.side), true);
     if (t < 0) return;
     const r = hit(ctx, t, 8, atkOpts(ctx));
-    addShield(ctx, ctx.self, r.final);
+    addShieldFlat(ctx.g, ctx.self, r.dealt); // 同量:バリアで止まれば0(Neon E0 M4)
   },
 });
 card({ key: "アルバ/1", name: "戦地の守護", kind: "skill", cost: 1, target: "none",
@@ -101,25 +101,19 @@ char({ key: "環行・ラモンナ", name: "環行・ラモンナ", attr: "知�
   skills: ["環行・ラモンナ/2①", "環行・ラモンナ/2②", "環行・ラモンナ/3"],
   burst: { target: "none", play(ctx) {
     // 実際の処理:スキルの履歴を新しい方から2枚ずつ、まだ取っていないものをさかのぼる
-    const p = ctx.g.players[ctx.side];
-    const h = p.skillHistory;
-    for (let i = 0; i < 2; i++) {
-      const idx = h.length - 1 - p.ramonnaCursor;
-      if (idx < 0) break;
-      p.ramonnaCursor++;
-      setCostZero(gainCard(ctx.g, ctx.side, h[idx], ctx.self));
-    }
+    for (const id of takeHistory(ctx.g, ctx.side, 2, 1)) setCostZero(gainCard(ctx.g, ctx.side, id, ctx.self));
   } } });
 
-const DELAY_TAVI = registerDelayed((ctx, d) => {
-  if (!alive(ctx.g, d.targetUnit)) return;
-  applyStatus(ctx.g, d.targetUnit, S.Empower, 1);
-  gainMadness(ctx.g, d.targetUnit, 100);
-});
+const DELAY_EMPOWER = registerDelayed((ctx, d) => { applyStatus(ctx.g, d.targetUnit, S.Empower, 1); });
+const DELAY_MADNESS = registerDelayed((ctx, d) => { gainMadness(ctx.g, d.targetUnit, d.value); });
 card({ key: "タヴィ/2", name: "時の狭間へ", kind: "skill", cost: 2, target: "none",
   play(ctx) { for (const u of livingOf(ctx.g, ctx.side)) applyStatus(ctx.g, u, S.Barrier, 1); } });
 card({ key: "タヴィ/5", name: "全一継承", kind: "skill", cost: 5, target: "ally",
-  play(ctx, a) { addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Madness, sourceUnit: ctx.self, targetUnit: a.target, effectId: DELAY_TAVI, value: 100 }); } });
+  play(ctx, a) {
+    // 強化と遅延狂気は別にする(虚無で消えるのは狂気だけ)
+    addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Other, sourceUnit: ctx.self, targetUnit: a.target, effectId: DELAY_EMPOWER, value: 0 });
+    addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Madness, sourceUnit: ctx.self, targetUnit: a.target, effectId: DELAY_MADNESS, value: 100 });
+  } });
 card({ key: "タヴィ/3", name: "超越と回帰", kind: "skill", cost: 3, target: "any",
   play(ctx, a) {
     const g = ctx.g, t = a.target;
@@ -141,7 +135,6 @@ card({ key: "帯電鼠", name: "帯電鼠", kind: "skill", derived: true, cost: 
 card({ key: "痴呆鼠", name: "痴呆鼠", kind: "skill", derived: true, cost: 0, target: "none",
   play(ctx) { hitRandom(ctx, 4, 3); } });
 const RATS = ["疫病鼠", "帯電鼠", "痴呆鼠"];
-const DELAY_JENKIN = registerDelayed((ctx, d) => { gainMadness(ctx.g, d.targetUnit, 100); });
 card({ key: "ジェンキン/3①", name: "三つ刃の棘", kind: "skill", cost: 3, target: "enemy",
   play(ctx, a) {
     const r = hit(ctx, a.target, 8, { kind: DK.ParalyzePoison });
@@ -151,11 +144,11 @@ card({ key: "ジェンキン/3①", name: "三つ刃の棘", kind: "skill", cost
 card({ key: "ジェンキン/3②", name: "街頭の仲間", kind: "skill", cost: 3, choices: 3, choiceLabels: ["疫病鼠×3", "帯電鼠×3", "痴呆鼠×3"], target: "none",
   play(ctx, a) { for (let i = 0; i < 3; i++) gainCard(ctx.g, ctx.side, cardId(RATS[a.choice]), ctx.self); } });
 card({ key: "ジェンキン/3③", name: "鼠たちの王", kind: "skill", cost: 3, prepare: 1, target: "none",
-  play(ctx) { addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Madness, sourceUnit: ctx.self, targetUnit: ctx.self, effectId: DELAY_JENKIN, value: 100 }); } });
+  play(ctx) { addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Madness, sourceUnit: ctx.self, targetUnit: ctx.self, effectId: DELAY_MADNESS, value: 100 }); } });
 char({ key: "ジェンキン", name: "ジェンキン", attr: "凶星", hp: 87, skills: ["ジェンキン/3①", "ジェンキン/3②", "ジェンキン/3③"],
   burst: { target: "none", play(ctx) {
     // 他の覚醒体の手札(自分の手札のうちジェンキン以外のカード)を捨て、同数+3枚の鼠(仮決め・ミューズ確認)
-    const n = discardWhere(ctx, ctx.side, (c) => c.owner !== ctx.self);
+    const n = discardWhere(ctx, ctx.side, (c) => c.owner >= 0 && c.owner !== ctx.self);
     for (let i = 0; i < n + 3; i++) gainCard(ctx.g, ctx.side, cardId(RATS[rand(ctx.g, 3)]), ctx.self);
     applyStatus(ctx.g, ctx.self, S.Strength, 1);
   } } });
@@ -168,7 +161,7 @@ card({ key: "オレッタ/4", name: "腺細胞再構", kind: "skill", cost: 4, p
   play(ctx, a) {
     const grief = gs(ctx.g, a.target, S.Grief) > 0;
     const r = hit(ctx, a.target, 20);
-    heal(ctx, ctx.self, grief ? r.final * 2 : r.final);
+    healFlat(ctx.g, ctx.self, grief ? r.dealt * 2 : r.dealt);
   } });
 char({ key: "オレッタ", name: "オレッタ", attr: "凶星", hp: 86, skills: ["オレッタ/0", "オレッタ/2", "オレッタ/4"],
   burst: { target: "none", play(ctx) {
