@@ -31,7 +31,7 @@ export interface SearchBudget {
   pwMul?: number;
   /** rollout の長さ:v2(木が相手の番に入っていれば今のターンだけ)| v1(葉が自分の番なら常に自分+相手の2ターン)。既定 v1 */
   horizon?: "v1" | "v2";
-  /** 葉の価値:hand(手組みの evaluate)| blend(0.7×学習済み+0.3×手組み。Neon C0 [Q3])。既定 hand */
+  /** 葉の価値:hand(手組みの evaluate)| blend(0.7×学習済み+0.3×手組み。Neon C0 [Q3])。既定 blend(学習済みが無ければ hand) */
   valueModel?: "hand" | "blend";
   /** マリガン:何ターン目の終わりまで見るか(既定 1。2 は Neon C0 の M1 案) */
   mulliganTurns?: 1 | 2;
@@ -237,7 +237,8 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
   const me = truth.active as Side;
   // 既定は v1 の値(Neon C0 の値はミラー 60〜100試合で v1 を上回らなかった:handoff 07:2x)
   const sel: SelOpts = { cPuct: budget.cPuct ?? 1.4, fpuR: budget.fpuReduction === undefined ? null : budget.fpuReduction, pwBase: budget.pwBase ?? 6, pwMul: budget.pwMul ?? 2 };
-  blendValue = budget.valueModel === "blend" && hasLearnedValue;
+  // 既定は blend(SPRT で手組みに W29 L10・LLR 3.06 で採用。2026-12-14 08:5x)
+  blendValue = (budget.valueModel ?? "blend") === "blend" && hasLearnedValue;
   const soft = (budget.rolloutMode ?? "softmax") === "softmax";
   const oppTurn = budget.rolloutOppTurn ?? true;
   const w = budget.weights ?? DEFAULT_WEIGHTS;
