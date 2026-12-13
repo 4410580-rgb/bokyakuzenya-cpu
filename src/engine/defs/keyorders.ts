@@ -4,7 +4,7 @@ import { card, cardId, keyOrderIds, fateIds, CARDS, CHAR_LIST } from "../registr
 import {
   hit, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive, livingOf, heal, addShield, DK, gainCard,
   cleanse, behind, rand, discardWhere, addDelayed, registerDelayed, revive, applyMystery, makeCard, addToDeckRandom,
-  equipFateById, ownerOfSkill, effCost, unitsOf, pushHand,
+  equipFateById, ownerOfSkill, effCost, unitsOf, pushHand, healFlat, addShieldFlat, killUnit,
 } from "../core.ts";
 
 const enemies = (ctx: Ctx) => livingOf(ctx.g, enemySide(ctx.side));
@@ -39,14 +39,19 @@ KO("純白の出会い", "手札を全部捨て同数を引く。手札が空な
   else draw(ctx.g, ctx.side, n);
 });
 KO("注射の加護", "味方1体を25回復", "ally", (ctx, a) => { heal(ctx, a.target, 25); });
-KO("腐敗の饗宴", "味方1体に24シールド、そのライフとシールドを他の味方にシールドで分配。唯一の生存者なら強化と堅固", "ally", (ctx, a) => {
+KO("腐敗の饗宴", "味方1体に24シールド→対象は死亡し、そのライフを回復・シールドをシールドとして他の味方に分配。唯一の生存者なら強化と堅固", "ally", (ctx, a) => {
   const others = allies(ctx).filter((u) => u !== a.target);
   if (!others.length) { applyStatus(ctx.g, a.target, S.Empower, 1); applyStatus(ctx.g, a.target, S.Sturdy, 1); return; }
+  const g = ctx.g;
   addShield(ctx, a.target, 24);
-  // 分配の仕方は仮決め(ミューズ確認):対象のライフ+シールドを他の味方へ均等にシールドとして
-  const total = gu(ctx.g, a.target, U.Hp) + gu(ctx.g, a.target, U.Shield);
-  const each = Math.floor(total / others.length);
-  for (const u of others) su(ctx.g, u, U.Shield, gu(ctx.g, u, U.Shield) + each);
+  // 実際の処理(開発者 04:33・04:35):ライフとシールドを覚える → 対象が死亡 → 他の味方に回復とシールドで分配
+  const hp = gu(g, a.target, U.Hp), sh = gu(g, a.target, U.Shield);
+  if (!killUnit(ctx, a.target)) su(g, a.target, U.Shield, 0); // 死亡を抵抗した(極夜と暁)時はシールドが消える(04:35)
+  const live = others.filter((u) => gu(g, u, U.Alive) > 0);
+  if (!live.length) return;
+  // 2体以上への分け方は仮決め(均等・端数切り捨て)。回復・シールドは重傷・死闘だけ効く
+  const eh = Math.floor(hp / live.length), es = Math.floor(sh / live.length);
+  for (const u of live) { healFlat(g, u, eh); addShieldFlat(g, u, es); }
 });
 KO("回帰の扉を越え", "味方全員のライフとシールドを前のターン開始時に戻す。最大ライフ-20、特効減少2、狂気半減", "none", (ctx) => {
   for (const u of allies(ctx)) {

@@ -591,6 +591,12 @@ function tryDie(ctx: Ctx, u: number, killer: number): boolean {
   return true;
 }
 
+/** 効果で自分から死亡させる(死亡の処理を通す。死亡を抵抗する札は効く)。死亡したら true */
+export function killUnit(ctx: Ctx, u: number): boolean {
+  if (!alive(ctx.g, u)) return false;
+  return tryDie(ctx, u, -1);
+}
+
 function kill(ctx: Ctx, u: number) {
   const g = ctx.g;
   const side = sideOf(u);

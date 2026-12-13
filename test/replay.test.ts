@@ -89,3 +89,29 @@ test("ロータン・コスト0:攻撃は当たった敵に100%、後ろの敵�
   assert.equal(hp5 - gu(g, 5, U.Hp), 5);
   void CARD_BY_KEY;
 });
+
+test("実際の処理:腐敗の饗宴は対象が死亡し、ライフを回復・シールドをシールドとして他の味方に分配", () => {
+  const g = fresh();
+  for (const u of [2, 3]) su(g, u, U.Alive, 0); // 味方は slot0 と サルバドルの2体
+  su(g, 0, U.Hp, 50); su(g, 0, U.Shield, 6);
+  su(g, SAL, U.MaxHp, 200); su(g, SAL, U.Hp, 100);
+  equip(g, 0, "腐敗の饗宴");
+  assert.equal(gu(g, 0, U.Alive), 0);
+  assert.equal(gu(g, SAL, U.Hp), 150);
+  assert.equal(gu(g, SAL, U.Shield), 30);
+});
+
+test("実際の処理:腐敗の饗宴を極夜と暁で抵抗すると対象はライフ1・バリア1・シールド0、分配は丸々起きる", () => {
+  const g = fresh();
+  for (const u of [2, 3]) su(g, u, U.Alive, 0);
+  equip(g, 0, "極夜と暁");
+  su(g, 0, U.Hp, 50); su(g, 0, U.Shield, 0);
+  su(g, SAL, U.MaxHp, 200); su(g, SAL, U.Hp, 100);
+  equip(g, 0, "腐敗の饗宴");
+  assert.equal(gu(g, 0, U.Alive), 1);
+  assert.equal(gu(g, 0, U.Hp), 1);
+  assert.equal(gs(g, 0, S.Barrier), 1);
+  assert.equal(gu(g, 0, U.Shield), 0);
+  assert.equal(gu(g, SAL, U.Hp), 150);
+  assert.equal(gu(g, SAL, U.Shield), 24);
+});
