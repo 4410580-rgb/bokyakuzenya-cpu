@@ -1,7 +1,7 @@
 // Phase 4 の DoD の計測(Neon E0 4往復目 [Q4])。同じシード・先後入れ替えのペア戦
 // npx tsx scripts/puct-bench.ts <mode> <組数> <開始の組> <A> <B> [--out data/bench-xxx.jsonl]
 //   mode: mirror(同じ編成・先後入れ替え 2試合/組)| diff(異編成・先後と編成を入れ替え 4試合/組)
-//   A・B: "puct:<ms>" | "puct:<ms>:<1ターンの上限ms>" | "beam:<幅>" | "beamm:<幅>"(マリガンだけ chooseMulligan)(A の勝率を出す)
+//   A・B: "puct:<ms>" | "puctx:<ms>"(案A の rollout) | "puct:<ms>:<1ターンの上限ms>" | "beam:<幅>" | "beamm:<幅>"(マリガンだけ chooseMulligan)(A の勝率を出す)
 // 1試合ごとに --out へ1行追記する。同じ組・同じ試合が既に書いてあれば飛ばす(続きから再開できる)
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { newGame, step, type GameState, type Action, type Team, type Side } from "../src/engine/index.ts";
@@ -20,6 +20,7 @@ type Bot = (g: GameState) => Action;
 function bot(spec: string): Bot {
   const [k, v, t] = spec.split(":");
   if (k === "puct") return createPuctBot({ timeMs: Number(v), turnMs: t ? Number(t) : undefined });
+  if (k === "puctx") return createPuctBot({ timeMs: Number(v), turnMs: t ? Number(t) : undefined, rolloutExtend: true }); // Q4 案A
   if (k === "beam") return (g) => beamMove(g, { width: Number(v) });
   if (k === "beamm") return (g) => (g.phase === 1 ? chooseMulligan(g) : beamMove(g, { width: Number(v) }));
   throw new Error(spec);

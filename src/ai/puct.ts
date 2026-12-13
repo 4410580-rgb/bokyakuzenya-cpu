@@ -7,7 +7,7 @@
 // ・葉は今のターンの終わりまで(まだ相手の番に入っていなければ相手1ターンも)貪欲な rollout をしてから tanh(evaluate/450)
 // ・同じ自分のターンの間は木を持ち越す(Tree Reuse。createPuctBot)
 import {
-  legalActions, step, pack, aKind, aIndex, aTarget, aChoice, AK, CARDS, effCost, gu, gs, alive, U, S,
+  legalActions, step, pack, aKind, aIndex, aTarget, aChoice, AK, CARDS, effCost, gu, gs, alive, unitsOf, U, S,
   type GameState, type Action, type Side,
 } from "../engine/index.ts";
 import { nextU32 } from "../engine/rng.ts";
@@ -20,6 +20,8 @@ export interface SearchBudget {
   maxIters?: number;
   cPuct?: number; // 既定 1.1
   rolloutOppTurn?: boolean; // 既定 true
+  /** 案A:相手の番の後、自分の番の初めに狂気解放・遅延効果があればその番も rollout(既定 false。計測してから既定を決める) */
+  rolloutExtend?: boolean;
   weights?: EvalWeights;
   seed?: number;
   determinize?: DeterminizeOpts;
@@ -158,15 +160,31 @@ function rolloutPick(g: GameState, acts: Action[], rs: { v: number }): Action {
   return (rs.v & 255) < 38 && secondS > -Infinity ? second : best;
 }
 
-function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, rs: { v: number }): void {
-  // 今のターンの終わりまで。木がまだ相手の番に入っていない(ルートと同じ自分のターン)なら相手の1ターンも
-  let turnsLeft = g.active === me && oppTurn && g.turn <= rootTurn ? 2 : 1;
+/** 自分の番の初めに、狂気解放できる味方がいるか・自分の遅延効果があるか(Neon C0 [Q4] 案A) */
+function burstReady(g: GameState, me: Side): boolean {
+  for (const u of unitsOf(me)) if (alive(g, u) && gu(g, u, U.Madness) >= 100) return true;
+  for (const d of g.delayed) if (d.side === me) return true;
+  return false;
+}
+
+function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, extend: boolean, rs: { v: number }): void {
+  // 今のターンの終わりまで。木がまだ相手の番に入っていない(ルートと同じ自分のターン)なら相手の1ターンも。
+  // extend:相手の番が終わって自分の番の初めに狂気解放・遅延効果があれば、その自分の番も(ターンをまたぐ準備の帰結を見る)
+  const two = g.active === me && oppTurn && g.turn <= rootTurn;
+  let turnsLeft = two ? 2 : 1;
+  let extended = false;
   let lastActive = g.active;
-  for (let k = 0; k < 120 && g.winner === -1; k++) {
+  for (let k = 0; k < 180 && g.winner === -1; k++) {
     if (g.phase === 1) { step(g, pack(AK.Mulligan, 0)); continue; }
     const acts = legalActions(g);
     step(g, rolloutPick(g, acts, rs));
-    if (g.active !== lastActive) { lastActive = g.active; if (--turnsLeft <= 0) break; }
+    if (g.active !== lastActive) {
+      lastActive = g.active;
+      if (--turnsLeft <= 0) {
+        if (two && extend && !extended && g.active === me && burstReady(g, me)) { extended = true; turnsLeft = 1; continue; }
+        break;
+      }
+    }
   }
 }
 
@@ -212,7 +230,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
       if (!c.e.child) {
         c.e.child = newNode();
         nodes.push(c.e.child);
-        if (g.winner === -1) rollout(g, me, oppTurn, truth.turn, rs);
+        if (g.winner === -1) rollout(g, me, oppTurn, truth.turn, budget.rolloutExtend ?? false, rs);
         value = leafValue(g, me, w, scale);
         break;
       }

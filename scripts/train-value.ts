@@ -1,0 +1,84 @@
+// Value の学習(Neon C0 [Q3] step2):ターン終了直後の局面 → 勝ったか。L2 正則化のロジスティック回帰(Adam)。
+// 試合単位で 8:2 に分ける(同じ試合の局面は強く相関するため)。出力は src/ai/weights.ts
+// npx tsx scripts/train-value.ts [data/selfplay-v1.jsonl] [--l2 1e-3] [--epochs 30] [--write]
+import { readFileSync, writeFileSync } from "node:fs";
+import { CARDS } from "../src/engine/index.ts";
+import { DENSE_DIMS } from "../src/ai/features.ts";
+
+const file = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "data/selfplay-v1.jsonl";
+const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i + 1]) : d; };
+const l2 = arg("--l2", 1e-3), epochs = arg("--epochs", 30), lr = arg("--lr", 0.01);
+const NC = CARDS.length;
+const DIM = DENSE_DIMS + 2 * NC; // 密 + 自分の最後のスキル + 相手の最後のスキル
+
+type Row = { x: Float32Array; ls: number; lso: number; y: number; game: number };
+const rows: Row[] = [];
+for (const l of readFileSync(file, "utf8").split("\n")) {
+  if (!l) continue;
+  const r = JSON.parse(l);
+  if (r.winner !== 0 && r.winner !== 1) continue;
+  for (const q of r.rows) rows.push({ x: Float32Array.from(q.x), ls: q.ls, lso: q.lso, y: q.side === r.winner ? 1 : 0, game: r.id });
+}
+const isVal = (game: number) => ((game * 2654435761) >>> 0) % 10 < 2;
+const train = rows.filter((r) => !isVal(r.game)), val = rows.filter((r) => isVal(r.game));
+console.log(`局面 ${rows.length}(学習 ${train.length}・検証 ${val.length})、次元 ${DIM}`);
+
+const w = new Float64Array(DIM), m = new Float64Array(DIM), v = new Float64Array(DIM);
+const logit = (r: Row) => {
+  let z = 0;
+  for (let i = 0; i < DENSE_DIMS; i++) z += w[i] * r.x[i];
+  if (r.ls > 0) z += w[DENSE_DIMS + r.ls];
+  if (r.lso > 0) z += w[DENSE_DIMS + NC + r.lso];
+  return z;
+};
+const loss = (set: Row[]) => {
+  let L = 0, acc = 0;
+  for (const r of set) {
+    const p = 1 / (1 + Math.exp(-logit(r)));
+    L -= r.y ? Math.log(Math.max(p, 1e-9)) : Math.log(Math.max(1 - p, 1e-9));
+    if ((p > 0.5 ? 1 : 0) === r.y) acc++;
+  }
+  return { L: L / set.length, acc: acc / set.length };
+};
+let t = 0;
+const B = 256, b1 = 0.9, b2 = 0.999;
+const g = new Float64Array(DIM);
+for (let ep = 0; ep < epochs; ep++) {
+  // 混ぜる
+  for (let i = train.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const tmp = train[i]; train[i] = train[j]; train[j] = tmp; }
+  for (let s = 0; s < train.length; s += B) {
+    g.fill(0);
+    const end = Math.min(train.length, s + B);
+    for (let k = s; k < end; k++) {
+      const r = train[k];
+      const d = 1 / (1 + Math.exp(-logit(r))) - r.y;
+      for (let i = 0; i < DENSE_DIMS; i++) g[i] += d * r.x[i];
+      if (r.ls > 0) g[DENSE_DIMS + r.ls] += d;
+      if (r.lso > 0) g[DENSE_DIMS + NC + r.lso] += d;
+    }
+    t++;
+    const n = end - s;
+    for (let i = 0; i < DIM; i++) {
+      const gi = g[i] / n + l2 * w[i];
+      if (gi === 0 && w[i] === 0) continue;
+      m[i] = b1 * m[i] + (1 - b1) * gi; v[i] = b2 * v[i] + (1 - b2) * gi * gi;
+      w[i] -= (lr * (m[i] / (1 - b1 ** t))) / (Math.sqrt(v[i] / (1 - b2 ** t)) + 1e-8);
+    }
+  }
+  if (ep % 5 === 4 || ep === epochs - 1) {
+    const a = loss(train), b = loss(val);
+    console.log(`epoch ${ep + 1}: 学習 logloss ${a.L.toFixed(4)} 正解率 ${(100 * a.acc).toFixed(1)}% / 検証 logloss ${b.L.toFixed(4)} 正解率 ${(100 * b.acc).toFixed(1)}%`);
+  }
+}
+// 最後のスキルの重みの大きいもの(人が読む用)
+const top = [...Array(NC).keys()].filter((i) => w[DENSE_DIMS + i] !== 0).sort((a, b) => w[DENSE_DIMS + b] - w[DENSE_DIMS + a]).slice(0, 10);
+console.log("最後のスキルの重み 上位:", top.map((i) => `${CARDS[i].key} ${w[DENSE_DIMS + i].toFixed(2)}`).join(" / "));
+if (process.argv.includes("--write")) {
+  const keys: Record<string, number> = {};
+  for (let i = 1; i < NC; i++) if (Math.abs(w[DENSE_DIMS + i]) > 1e-3) keys[CARDS[i].key] = Math.round(w[DENSE_DIMS + i] * 1e4) / 1e4;
+  const keysO: Record<string, number> = {};
+  for (let i = 1; i < NC; i++) if (Math.abs(w[DENSE_DIMS + NC + i]) > 1e-3) keysO[CARDS[i].key] = Math.round(w[DENSE_DIMS + NC + i] * 1e4) / 1e4;
+  const dense = Array.from(w.slice(0, DENSE_DIMS), (x) => Math.round(x * 1e4) / 1e4);
+  writeFileSync("src/ai/weights.ts", `// 学習済みの Value(scripts/train-value.ts が書く。手で直さない)\n// データ ${file}・局面 ${rows.length}・検証 logloss ${loss(val).L.toFixed(4)}\nexport const VALUE_WEIGHTS = ${JSON.stringify({ dense, lastSkill: keys, lastSkillOpp: keysO })};\n`);
+  console.log("src/ai/weights.ts を書いた");
+}
