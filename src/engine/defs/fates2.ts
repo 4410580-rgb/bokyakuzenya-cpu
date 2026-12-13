@@ -48,7 +48,7 @@ fate("旅の荷物", 2, "対象が装備している運命の札に変化。な�
     if (f) gainCard(ctx.g, ctx.side, f, -1);
     else { gainCard(ctx.g, ctx.side, cardId("幻視"), -1); ctx.g.players[ctx.side].ap += cost; }
     return true;
-  } });
+  } }, { target: "any" }); // 相手の覚醒体も選べる(開発者 04:51:相手の強い運命の札を写す)
 fate("死の分析", 1, "死亡後、他の味方にバリア1", { onDeath: (ctx, u) => { for (const v of allies(ctx.g, u)) applyStatus(ctx.g, v, S.Barrier, 1); } });
 fate("アクートの春", 5, "ターン終了時、狂気50", { onTurnEnd: (ctx, u) => { gainMadness(ctx.g, u, 50); } });
 fate("無垢なる純銀", 2, "味方の死亡後、10シールドと、その覚醒体の消費が最も低いスキルを手札へ", {

@@ -115,3 +115,13 @@ test("実際の処理:腐敗の饗宴を極夜と暁で抵抗すると対象は�
   assert.equal(gu(g, SAL, U.Hp), 150);
   assert.equal(gu(g, SAL, U.Shield), 24);
 });
+
+test("開発者 04:51:旅の荷物は相手の覚醒体も選べ、相手の運命の札を写す", () => {
+  const g = fresh();
+  su(g, ENEMY, U.FateDefId, cardId("落日"));
+  const n = g.players[0].hand.length;
+  equip(g, ENEMY, "旅の荷物");
+  assert.equal(gu(g, ENEMY, U.FateDefId), cardId("落日")); // 相手の札はそのまま
+  assert.equal(g.players[0].hand.length, n + 1);
+  assert.equal(g.players[0].hand[n].defId, cardId("落日"));
+});
