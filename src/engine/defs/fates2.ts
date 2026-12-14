@@ -39,7 +39,7 @@ function bestCostSkill(g: GameState, side: 0 | 1, owner: number, highest = true)
   return h.reduce((a, b) => ((effCost(g, side, b) > effCost(g, side, a)) === highest ? b : a));
 }
 
-// 腐朽の贈り物だけ扱いが別(開発者 2026-12-14 16:42「入学の日と別枠」):装備者の力・強化は乗り、特効減少は乗らない
+// 腐朽の贈り物(と入学の日):装備者の力・強化は乗り、特効・特効減少は乗らない(開発者 2026-12-14 16:42・17:03)
 // (お試し戦闘 16:41〜16:47:力1 → 5・力1+強化 → 7・力1+特効減少2 → 5・特効1〈カストル。「攻撃」は11〉→ 4)。特効も乗らない
 fate("腐朽の贈り物", 2, "ターン終了時、ライフ+シールドが最も高い敵に毒4ダメージ", {
   onTurnEnd: (ctx, u) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), true); if (t >= 0) hit(uc(ctx, u), t, 4, { kind: DK.Poison, noEff: true }); } });
@@ -191,7 +191,8 @@ fate("強欲", 2, "ターン終了時、1枚引く", { onTurnEnd: (ctx, u) => { 
 fate("洞察", 3, "毎ターン、相手の1枚目のスキルの消費-1のコピーを手札へ", {
   onEnemySkill: (ctx, u, c) => { if (ctx.g.players[sideOf(u)].enemySkillsThisTurn === 1) { const x = gainCard(ctx.g, sideOf(u), c.defId, u); if (x) x.costMod = c.costMod - 1; } } });
 fate("パートナーの特訓", 3, "ターン終了時、「啓示」を手札へ", { onTurnEnd: (ctx, u) => { gainCard(ctx.g, sideOf(u), cardId("啓示"), -1); } });
-const school = (ctx: Ctx, u: number) => { const t = backOf(ctx.g, enemySide(sideOf(u))); if (t >= 0) hit(uc(ctx, u), t, 10); };
+// 入学の日も装備者の力・強化は乗り、特効は乗らない(開発者 2026-12-14 17:03)
+const school = (ctx: Ctx, u: number) => { const t = backOf(ctx.g, enemySide(sideOf(u))); if (t >= 0) hit(uc(ctx, u), t, 10, { noEff: true }); };
 fate("入学の日", 3, "装備時とターン終了時、後列の敵に10ダメージ", { onEquip: school, onTurnEnd: school });
 fate("箱の中の童心", 2, "装備時に15シールドと狂気15。ターン終了時に装備が外れ手札へ戻り、次は+10", {
   onEquip: (ctx, u) => { const b = ctx.g.players[sideOf(u)].boxChildBonus; addShieldFlat(ctx.g, u, 15 + b); gainMadness(ctx.g, u, 15 + b); },
