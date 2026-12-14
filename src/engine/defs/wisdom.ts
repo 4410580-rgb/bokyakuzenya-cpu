@@ -4,7 +4,7 @@ import { card, char, cardId, CARDS } from "../registry.ts";
 import {
   hit, hitRandom, hitAllEnemies, enemySide, gainMadness, loseMadness, draw, applyStatus, gs, gu, alive, livingOf,
   addShield, DK, gainCard, cleanse, behind, rand, randomLiving, discardWhere, addDelayed, registerDelayed,
-  revive, heal, unitsOf, makeCard, frontOf,
+  revive, heal, unitsOf, makeCard, frontOf, ownerOfSkill,
 } from "../core.ts";
 import { atkOpts } from "./common.ts";
 
@@ -18,12 +18,18 @@ card({ key: "ラモンナ/0", name: "効率的思考", kind: "skill", cost: 0, t
   play(ctx) { ctx.g.players[ctx.side].ap += 3; } });
 card({ key: "模擬演繹", name: "模擬演繹", kind: "skill", cost: "null", retain: true, unplayable: true, target: "none",
   text: "保有:このターンに最後に使ったスキルとして扱う", play() {},
+  // 実機 2026-12-14 E2⑤:味方の誰のスキルでも最後の1枚になる。元の味方がそのスキルをもう1回使う形(特効などは元の味方の物、カードに付いた増減は乗らない)
   retainAfterPlay(ctx, self, played) {
     const d = CARDS[played.defId];
     if (d.kind !== "skill" || played === self) return;
-    self.defId = played.defId; self.costMod = 0; // 消費は最後に使ったスキルと同じ
+    self.defId = played.defId; self.costMod = 0; self.powerPctMod = 0; self.bonusDmg = 0;
+    if (played.owner >= 0) self.owner = played.owner;
   },
-  retainTurnStart(_ctx, self) { self.defId = self.origDefId; self.costMod = 0; } });
+  retainTurnStart(ctx, self) {
+    self.defId = self.origDefId; self.costMod = 0;
+    const o = ownerOfSkill(ctx.g, ctx.side, self.origDefId);
+    if (o >= 0) self.owner = o;
+  } });
 card({ key: "ラモンナ/5", name: "ミサゴの刃", kind: "skill", cost: 5, prepare: 1, target: "none", text: "敵全員に12ダメージ。準備1",
   play(ctx) { hitAllEnemies(ctx, 12); } });
 char({ key: "ラモンナ", name: "ラモンナ", attr: "知恵", hp: 102, skills: ["ラモンナ/0", "模擬演繹", "ラモンナ/5"],
