@@ -1,6 +1,7 @@
 // 祝福(試作分の溶壊・ドール・シレスト以外)
 import { S, U, DelayedKind, type Ctx } from "../types.ts";
 import { card, char, CARDS } from "../registry.ts";
+import * as F from "../rules/formulas.ts";
 import {
   hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, gs, gu, ss, alive, livingOf, heal,
   healFlat, loseLife, addDelayed, registerDelayed, revive, cleanse, applyMystery, extremeOf, behind, draw,
@@ -23,7 +24,11 @@ card({ key: "ドール/1②", name: "生理解析", kind: "skill", cost: 1, choi
 card({ key: "ドール/1③", name: "外域注入", kind: "skill", cost: 1, target: "none", text: "味方全員を10回復",
   play(ctx) { for (const u of allies(ctx)) heal(ctx, u, 10); } });
 char({ key: "ドール", name: "ドール", attr: "祝福", hp: 79, skills: ["ドール/1①", "ドール/1②", "ドール/1③"],
-  burst: { target: "allyDead", text: "復活:味方1体をライフ30で復活", play(ctx, a) { revive(ctx, a.target, 30); } } });
+  // 復活+回復:回復30に特効・死闘が掛かった値で復活(死闘2なら1。実機 2026-12-14 D4③)
+  burst: { target: "allyDead", text: "復活:味方1体を復活させライフ30回復", play(ctx, a) {
+    const g = ctx.g;
+    revive(ctx, a.target, F.calcHealOrShield(30, gs(g, ctx.self, S.SpecialEff) + gs(g, ctx.self, S.TempSpecialEff), 0, gs(g, ctx.self, S.SpecialEffDown), false, gs(g, a.target, S.DeathMatch)));
+  } } });
 
 // ---- カレン ----
 card({ key: "カレン/1", name: "創作デザート", kind: "skill", cost: 1, uses: 3, prepare: 1, choices: 2, choiceLabels: ["味方にバフ", "敵にデバフ"],

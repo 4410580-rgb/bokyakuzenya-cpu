@@ -4,3 +4,9 @@
 {"a":"puct:ms=500","b":"puct:ms=100","pair":1,"game":1,"win":0,"turns":18}
 {"a":"puct:ms=500","b":"puct:ms=100","pair":2,"game":0,"win":1,"turns":11}
 {"a":"puct:ms=500","b":"puct:ms=100","pair":2,"game":1,"win":0,"turns":11}
+{"a":"puct:ms=500","b":"puct:ms=100","pair":3,"game":0,"win":0,"turns":24}
+{"a":"puct:ms=500","b":"puct:ms=100","pair":3,"game":1,"win":1,"turns":24}
+{"a":"puct:ms=500","b":"puct:ms=100","pair":4,"game":0,"win":1,"turns":7}
+{"a":"puct:ms=500","b":"puct:ms=100","pair":4,"game":1,"win":1,"turns":10}
+{"a":"puct:ms=500","b":"puct:ms=100","pair":5,"game":0,"win":1,"turns":17}
+{"a":"puct:ms=500","b":"puct:ms=100","pair":5,"game":1,"win":0,"turns":16}

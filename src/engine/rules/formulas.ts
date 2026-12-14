@@ -11,29 +11,19 @@ export function ceilPct(base: number, pct: number): number {
   return ceilSafe((base * pct) / 100);
 }
 
-/** 被ダメージ時の狂気増加:ceil(最終ダメージ ÷ 最大ライフ ÷ 2 × 100)、上限100 */
+/** 被ダメージ時の狂気増加:ceil(ダメージ ÷ 今の最大ライフ ÷ 2 × 100)、上限100(実機 2026-12-14:今の最大ライフで割る) */
 export function madnessFromDamage(finalDamage: number, maxHp: number): number {
   if (finalDamage <= 0 || maxHp <= 0) return 0;
   const v = ceilSafe((finalDamage * 50) / maxHp);
   return v > 100 ? 100 : v;
 }
 
-/**
- * 狂気増加の元にするダメージ。ユーザー確認の式は「ceil(基礎ダメージ × 軟化1.25 / 堅固0.5)」(Neon E0 [Q1] B1)。
- * 基礎が状態異常の2倍の後か前か・攻撃側の補正を含むかはミューズ確認
- */
-export function madnessBasis(base: number, _final: number, vulnerable: boolean, sturdy: boolean): number {
-  let x = base;
-  if (vulnerable) x = (x * 125) / 100;
-  if (sturdy) x = x / 2;
-  return ceilSafe(x);
-}
-
 export interface DamageFactors {
-  base: number;
-  flat: number; // 力・カード固有の固定加算
-  upPct: number; // 加算でまとめる上昇%(特効×10・成長・運命の札・カードの%)。観察:落日5%+成長5%=+10%(加算)
-  downEffPts: number; // 特効減少の点数(乗算で効く)
+  base: number; // カードの数字(+カード固有の加算:連鎖する剣技の+9など)
+  strength: number; // 力:攻撃側の倍率を全部掛けた後に足す(実機 2026-12-14 A1①)
+  effPts: number; // 特効(+一時的な特効)の点数。点数どうしは足し算(1点10%)
+  upPct: number; // 運命の札・カード・成長の%(落日5%+成長5%=+10% の観察どおり、この中は足し算)
+  downEffPts: number; // 特効減少の点数
   empower: boolean;
   weaken: boolean;
   chargePts: number; // 蓄力(「攻撃」のみ)
@@ -45,42 +35,49 @@ export interface DamageFactors {
 }
 
 /**
- * ダメージ計算(仮決め:Neon E0 の順)。
- * 基礎+固定 → ×(100+上昇%) → ×特効減少 → ×強化/倦怠 → ×蓄力 → ×認知錯乱 → ×軟化/堅固/弱点 → ×固有 → 切り上げ
- * 加算と乗算の区切り・端数を何回切るかはミューズ確認
+ * ダメージ計算(実機 2026-12-14 A1:補正は種類ごとに全部掛け算、力は攻撃側の倍率の後に足す、受ける側の軟化などは力の分にも掛かる、切り上げは最後に1回)。
+ * 基礎 ×特効 ×(運命の札・カード・成長の%) ×特効減少 ×強化 ×倦怠 ×蓄力 ×認知錯乱 ×固有 → +力 → ×軟化 ×堅固 ×弱点 → 切り上げ
  */
 export function calcDamage(f: DamageFactors): number {
-  let x = f.base + f.flat;
+  let x = f.base;
   if (x <= 0) return 0;
-  x = (x * (100 + f.upPct)) / 100;
+  if (f.effPts) x = (x * (100 + 10 * f.effPts)) / 100;
+  if (f.upPct) x = (x * (100 + f.upPct)) / 100;
   if (f.downEffPts > 0) x = (x * Math.max(0, 100 - 10 * f.downEffPts)) / 100;
   if (f.empower) x = (x * 125) / 100;
   if (f.weaken) x = (x * 50) / 100;
   if (f.chargePts > 0) x = (x * (100 + 50 * f.chargePts)) / 100;
   if (f.confusionPct > 0) x = (x * (100 - f.confusionPct)) / 100;
+  if (f.extraMulPct !== 100) x = (x * f.extraMulPct) / 100;
+  x += f.strength;
   if (f.vulnerable) x = (x * 125) / 100;
   if (f.sturdy) x = (x * 50) / 100;
   if (f.weakPoint) x = (x * 150) / 100;
-  if (f.extraMulPct !== 100) x = (x * f.extraMulPct) / 100;
   return ceilSafe(x);
 }
 
-/** 治癒・シールドの量(特効・成長・運命の札の%、特効減少、重傷、死闘) */
-export function calcHealOrShield(base: number, upPct: number, downEffPts: number, grief: boolean, deathMatch: number, confusionPct = 0): number {
+/**
+ * 治癒・シールドの量(実機 2026-12-14 A3):特効・%・特効減少・重傷・死闘はそれぞれ掛け算。
+ * 死闘は点数どうし足し算で1点50%減(死闘2で0 → 最低1)。最低1
+ */
+export function calcHealOrShield(base: number, effPts: number, upPct: number, downEffPts: number, grief: boolean, deathMatch: number, confusionPct = 0): number {
   if (base <= 0) return 0;
-  let x = (base * (100 + upPct)) / 100;
+  let x = base;
+  if (effPts) x = (x * (100 + 10 * effPts)) / 100;
+  if (upPct) x = (x * (100 + upPct)) / 100;
   if (confusionPct > 0) x = (x * (100 - confusionPct)) / 100;
   if (downEffPts > 0) x = (x * Math.max(0, 100 - 10 * downEffPts)) / 100;
   if (grief) x = x / 2;
-  for (let i = 0; i < deathMatch; i++) x = x / 2;
+  if (deathMatch > 0) x = (x * Math.max(0, 100 - 50 * deathMatch)) / 100;
   const v = ceilSafe(x);
-  return v < 1 ? 1 : v; // 死闘で減っても最低1(ユーザー確認)
+  return v < 1 ? 1 : v;
 }
 
-/** 出血の点数に効く軟化(+25%)・弱点(+50%) */
-export function bleedPoints(n: number, vulnerable: boolean, weakPoint: boolean): number {
+/** 毒・出血の点数は付ける時に受ける側の軟化(+25%)・弱点(+50%)・堅固(-50%)で決まる。発動の時は点数そのまま(実機 2026-12-14 A5②③) */
+export function dotPoints(n: number, vulnerable: boolean, weakPoint: boolean, sturdy: boolean): number {
   let x = n;
   if (vulnerable) x = (x * 125) / 100;
+  if (sturdy) x = (x * 50) / 100;
   if (weakPoint) x = (x * 150) / 100;
   return ceilSafe(x);
 }

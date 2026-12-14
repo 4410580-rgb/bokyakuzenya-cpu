@@ -213,7 +213,7 @@ export function applyStatus(g: GameState, u: number, s: S, n: number) {
     ss(g, u, m.opposite, 0); // 相殺
     return;
   }
-  if (s === S.Bleed) n = F.bleedPoints(n, gs(g, u, S.Vulnerable) > 0, gs(g, u, S.WeakPoint) > 0);
+  if (s === S.Bleed || s === S.Poison) n = F.dotPoints(n, gs(g, u, S.Vulnerable) > 0, gs(g, u, S.WeakPoint) > 0, gs(g, u, S.Sturdy) > 0);
   let v = gs(g, u, s) + n;
   if (s === S.Barrier) v = Math.min(v, Math.max(gs(g, u, S.Barrier), F.barrierCap(gs(g, u, S.DeathMatch))));
   else if (m.max > 0) v = Math.min(v, m.max);
@@ -307,10 +307,15 @@ export function eachFate(g: GameState, side: Side, fn: (h: FateHooks, owner: num
 }
 export const fateOf = (g: GameState, u: number): FateHooks | undefined => fateActive(g, u)?.fate;
 
+/** 特効の点数(+一時的な特効) */
+function effPtsOf(g: GameState, unit: number): number {
+  return unit < 0 ? 0 : gs(g, unit, S.SpecialEff) + gs(g, unit, S.TempSpecialEff);
+}
+/** 運命の札・カード・成長の%(特効は別に掛ける) */
 function upPctOf(ctx: Ctx, unit: number, aspect: Aspect = Aspect.Damage): number {
   const g = ctx.g;
   if (unit < 0) return 0;
-  let p = 10 * (gs(g, unit, S.SpecialEff) + gs(g, unit, S.TempSpecialEff));
+  let p = 0;
   if (ctx.src & (SourceKind.Attack | SourceKind.Skill | SourceKind.Burst)) p += gs(g, unit, S.Growth);
   const f = fateActive(g, unit);
   if (f?.fate?.powerPct) p += f.fate.powerPct(g, unit, ctx.src, aspect);
@@ -370,8 +375,9 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   else {
     const isAtk = (ctx.src & SourceKind.Attack) !== 0;
     final = F.calcDamage({
-      base: b,
-      flat: (o.flat ?? 0) + (s >= 0 ? gs(g, s, S.Strength) : 0),
+      base: b + (o.flat ?? 0),
+      strength: s >= 0 ? gs(g, s, S.Strength) : 0,
+      effPts: effPtsOf(g, s),
       upPct: upPctOf(ctx, s),
       downEffPts: s >= 0 ? gs(g, s, S.SpecialEffDown) : 0,
       empower: s >= 0 && gs(g, s, S.Empower) > 0,
@@ -386,12 +392,17 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   }
   r.final += final;
   if (active && s >= 0 && gs(g, s, S.PrivateRestNext2x) > 0) ss(g, s, S.PrivateRestNext2x, 0);
+  // 受けた側の狂気:シールド・バリアで受けても、最終ダメージ(全部の補正の後)で増える。毒・出血・反撃などでも増える。
+  // 今の最大ライフで割る。海の夢は受けたダメージ全般で2倍(実機 2026-12-14 A2)。倒れた時は下で入らない
+  const madGain = final > 0 ? (fateOf(g, t)?.madnessOnLoseLifeMul ?? 1) * F.madnessFromDamage(final, gu(g, t, U.MaxHp)) : 0;
 
   // バリア:アクティブダメージを相殺
   if (active && gs(g, t, S.Barrier) > 0) {
     ss(g, t, S.Barrier, gs(g, t, S.Barrier) - 1);
     if (!F.BARRIER_BLOCKS_STATUS) applySideStatus(ctx, t, kind, b, applyComa); // 付与は止まらない(ユーザー確認)
     else if (kind === DK.Poison || kind === DK.ParalyzePoison) applyStatus(g, t, S.Poison, b);
+    gainMadness(g, t, madGain);
+    if (s >= 0) onActiveHit(ctx, t, s); // バリアで0でも反撃などは起きる(実機 2026-12-14 B2③)
     return;
   }
 
@@ -418,9 +429,8 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
     return;
   }
   applySideStatus(ctx, t, kind, b, applyComa);
+  gainMadness(g, t, madGain);
   if (active && final > 0) {
-    const vul = gs(g, t, S.Vulnerable) > 0, stu = gs(g, t, S.Sturdy) > 0;
-    gainMadness(g, t, F.madnessFromDamage(F.madnessBasis(b, final, vul, stu), gu(g, t, U.MaxHp)));
     if (gs(g, t, S.LilyPainMadness) > 0) gainMadness(g, t, 20);
     ss(g, t, S.WeakPoint, 0);
   }
@@ -533,7 +543,14 @@ export function loseLife(ctx: Ctx, u: number, n: number): number {
   return lost;
 }
 
-/** アクティブでないダメージ(毒・出血など)。シールドで受ける(仮決め) */
+/** 罪の印の発動:最大ライフを点数分減らし、あふれたライフを切り詰める(実機 2026-12-14:ダメージではない。シールド・バリアは関係しない) */
+export function sinMarkFire(g: GameState, u: number, n: number) {
+  if (!alive(g, u) || n <= 0) return;
+  su(g, u, U.MaxHp, Math.max(1, gu(g, u, U.MaxHp) - n));
+  if (gu(g, u, U.Hp) > gu(g, u, U.MaxHp)) su(g, u, U.Hp, gu(g, u, U.MaxHp));
+}
+
+/** アクティブでないダメージ(毒・出血・カード阻害・狂気封印)。シールドで受け、バリアは貫通する(実機 2026-12-14) */
 export function tickDamage(ctx: Ctx, u: number, n: number) {
   hitOne({ ...ctx, self: -1, card: null, src: SourceKind.Other }, u, n, { kind: DK.Tick }, 100, ZERO());
 }
@@ -550,14 +567,14 @@ export function heal(ctx: Ctx, u: number, base: number): number {
   const g = ctx.g;
   if (!alive(g, u)) return 0;
   const conf = ctx.self >= 0 && gs(g, ctx.self, S.Confusion) > 0 ? 15 + rand(g, 21) : 0;
-  const n = F.calcHealOrShield(base, upPctOf(ctx, ctx.self, Aspect.Heal), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf);
+  const n = F.calcHealOrShield(base, effPtsOf(g, ctx.self), upPctOf(ctx, ctx.self, Aspect.Heal), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf);
   return healRaw(g, u, n);
 }
 export function addShield(ctx: Ctx, u: number, base: number): number {
   const g = ctx.g;
   if (!alive(g, u)) return 0;
   const conf = ctx.self >= 0 && gs(g, ctx.self, S.Confusion) > 0 ? 15 + rand(g, 21) : 0;
-  const n = F.calcHealOrShield(base, upPctOf(ctx, ctx.self, Aspect.Shield), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf);
+  const n = F.calcHealOrShield(base, effPtsOf(g, ctx.self), upPctOf(ctx, ctx.self, Aspect.Shield), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf);
   su(g, u, U.Shield, gu(g, u, U.Shield) + n);
   return n;
 }
@@ -565,11 +582,11 @@ export function addShield(ctx: Ctx, u: number, base: number): number {
 /** 補正なし(重傷・死闘だけ効く)の回復・シールド。「同量」系に使う */
 export function healFlat(g: GameState, u: number, n: number): number {
   if (!alive(g, u) || n <= 0) return 0;
-  return healRaw(g, u, F.calcHealOrShield(n, 0, 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch)));
+  return healRaw(g, u, F.calcHealOrShield(n, 0, 0, 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch)));
 }
 export function addShieldFlat(g: GameState, u: number, n: number): number {
   if (!alive(g, u) || n <= 0) return 0;
-  const v = F.calcHealOrShield(n, 0, 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch));
+  const v = F.calcHealOrShield(n, 0, 0, 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch));
   su(g, u, U.Shield, gu(g, u, U.Shield) + v);
   return v;
 }
@@ -757,7 +774,8 @@ export function addDelayed(g: GameState, d: Omit<DelayedEffect, "turnsLeft" | "t
 }
 /** 活性の復活(死亡で消さない遅延) */
 export const DELAY_REVIVE_ID = registerDelayed((ctx, d) => {
-  if (revive(ctx, d.targetUnit, d.value)) addShield({ ...ctx, self: -1 }, d.targetUnit, 20);
+  // 復活+回復(活性):回復の分に死闘が掛かる(実機 2026-12-14 D4③)
+  if (revive(ctx, d.targetUnit, F.calcHealOrShield(d.value, 0, 0, 0, false, gs(ctx.g, d.targetUnit, S.DeathMatch)))) addShield({ ...ctx, self: -1 }, d.targetUnit, 20);
 });
 
 function fireDelayed(g: GameState, side: Side, timing: 0 | 1) {
@@ -977,7 +995,7 @@ function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number) {
   if (pi && pi(ctx, u, cost)) return;
   // 罪の印は運命の札を付けた時にも発動(ユーザー)
   const sin = gs(g, u, S.SinMark);
-  if (sin > 0) { tickDamage(ctx, u, sin); if (!alive(g, u)) return; }
+  if (sin > 0) sinMarkFire(g, u, sin);
   // 札を変えると失う状態
   ss(g, u, S.Countdown, 0);
   ss(g, u, S.BlissfulSleep, 0);
@@ -1062,7 +1080,7 @@ function startTurn(g: GameState) {
   for (const u of mine) {
     if (!alive(g, u)) continue;
     const sm = gs(g, u, S.SinMark);
-    if (sm > 0) tickDamage(ctx, u, sm);
+    if (sm > 0) sinMarkFire(g, u, sm);
     const cd = gs(g, u, S.Countdown);
     if (cd > 0) {
       if (cd - 1 <= 0) { cleanse(null, g, u, "debuff"); gainMadness(g, u, 100); ss(g, u, S.Countdown, 3); }
