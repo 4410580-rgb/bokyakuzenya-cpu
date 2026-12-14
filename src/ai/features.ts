@@ -3,7 +3,7 @@
 import { gu, gs, alive, unitsOf, enemySide, CARDS, U, S, DelayedKind, type GameState, type Side } from "../engine/index.ts";
 import { tauntFeatures } from "./taunt.ts";
 
-/** 状態のうち公開の物(内部の印は除く) */
+/** 状態のうち公開の物(内部フラグは除く) */
 export const PUBLIC_ST = S.ApBorrow + 1; // = 34
 
 const SIDE_DIMS = 14 + PUBLIC_ST;

@@ -1,5 +1,5 @@
-// 手組みの評価関数(Neon E0 3往復目 [Q3] の初期の重み)。重みは学習で差し替えられるよう外に出す
-import { gu, gs, alive, unitsOf, enemySide, CHAR_LIST, CARDS, U, S, DelayedKind, type GameState, type Side } from "../engine/index.ts";
+// ヒューリスティック評価関数(Neon E0 3往復目 [Q3] の初期の重み)。重みは学習で差し替えられるよう外に出す
+import { gu, gs, alive, unitsOf, enemySide, CHAR_LIST, U, S, DelayedKind, type GameState, type Side } from "../engine/index.ts";
 import { tauntFeatures } from "./taunt.ts";
 
 export interface EvalWeights {
@@ -18,11 +18,9 @@ export interface EvalWeights {
   delayedHeal: number;
   delayedMadness: number;
   burstThreat: number;
-  tauntHold: number; // 手札の挑発のカード1枚あたり(取っておく価値)
-  tauntActiveBig: number; // 付いている挑発×単体の狂気解放が撃てる敵
-  tauntActiveSmall: number; // 付いている挑発×単体のスキル
-  koHold: number; // 手札のキーオーダー1枚の取っておく価値(持ち主がいないので妨害を受けず、相手の動きに合わせて使える。開発者 17:28)
-  senHold: number; // 手札の後の先の取っておく価値(毒の蔓延などの後に余った行動力を埋める。開発者 17:28)
+  tauntHold: number; // 手札の挑発のカード(2まで)×将来の脅威(取っておく価値。既定 0=学習した Value に任せる)
+  tauntActiveBig: number; // 付いている挑発×挑発役の固さ×今の脅威(盤面の事実)
+  tauntActiveSmall: number; // 付いている挑発の有無(既定 0)
   win: number;
 }
 
@@ -48,11 +46,10 @@ export const DEFAULT_WEIGHTS: EvalWeights = {
   delayedHeal: 0.5,
   delayedMadness: 0.2,
   burstThreat: 20,
-  tauntHold: 5,
+  // 取っておく価値は手で点数を付けない(Neon G1・Carbon B0:固定の加点は「打たない方が得」の逆の偏りを生む)。学習した Value の特徴量に任せる
+  tauntHold: 0,
   tauntActiveBig: 10,
-  tauntActiveSmall: 2,
-  koHold: 6,
-  senHold: 18,
+  tauntActiveSmall: 0,
   win: 100000,
 };
 
@@ -85,12 +82,6 @@ function sideScore(g: GameState, side: Side, w: EvalWeights, keys: number[], val
   const p = g.players[side];
   const [th, tb, ts] = tauntFeatures(g, side);
   v += w.tauntHold * th + w.tauntActiveBig * tb + w.tauntActiveSmall * ts;
-  for (const c of p.hand) {
-    const d = CARDS[c.defId];
-    if (d.kind !== "keyOrder") continue;
-    if (d.key === "後の先") v += w.senHold;
-    else if (!d.derived) v += w.koHold;
-  }
   v += w.apMax * p.apMax + w.hand * Math.min(p.hand.length, w.handCap);
   for (const d of g.delayed) {
     if (d.side !== side) continue;

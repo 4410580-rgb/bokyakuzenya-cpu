@@ -58,7 +58,7 @@ export const enum S {
   MadnessSeal, // 狂気封印
   DeathMatch, // 死闘
   ApBorrow, // 行動力の前借り
-  // ここから内部の印(解除の対象外)
+  // ここから内部フラグ(解除の対象外)
   ParalyzedThisTurn,
   FateDisabledThisTurn,
   RotanBuff, // 0:なし 1:付与中・攻撃未使用 2:攻撃使用済み
@@ -168,7 +168,7 @@ export interface GameState {
   players: [PlayerState, PlayerState];
   delayed: DelayedEffect[];
   pending: PendingChoice | null;
-  /** 動きの記録(検証用のタイムライン。scripts/timeline.ts が付ける。探索の写しには入れない) */
+  /** 動きの記録(検証用のタイムライン。scripts/timeline.ts が付ける。探索のクローンには入れない) */
   log?: LogEntry[];
 }
 

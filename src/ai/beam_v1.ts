@@ -1,6 +1,6 @@
 // 比べる用の v1(d146b37)。計測が済んだら消す
 // Phase 2:自分のターン終了までのビームサーチ(Neon E0 3往復目 [Q3])
-// 見えない情報(山札の順番・乱数)を知らないよう、探索用の写しでは山札を混ぜ直し、乱数を CPU 自身の種に替える
+// 見えない情報(山札の順番・乱数)を知らないよう、探索用のクローンでは山札をシャッフルし直し、乱数を CPU 自身のシードに替える
 import {
   cloneGame, legalActions, step, aKind, AK, CARDS, pack, type GameState, type Action, type Side,
 } from "../engine/index.ts";
@@ -52,7 +52,7 @@ export function stateKey(g: GameState): string {
   return `${a >>> 0}:${b >>> 0}:${g.turn}:${g.winner}`;
 }
 
-/** 探索用の写し:見えている情報だけから作り直す(相手の手札・山札の順番・乱数を覗かない) */
+/** 探索用のクローン:見えている情報だけから作り直す(相手の手札・山札の順番・乱数を覗かない) */
 function blind(g: GameState, seed: number): GameState {
   return determinize(g, g.active as Side, seed);
 }

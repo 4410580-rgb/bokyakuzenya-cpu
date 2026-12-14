@@ -1,7 +1,7 @@
 // マリガン CPU(Neon E0 4往復目 [Q5]・C0 [Q1] M1〜M3)
 // 最初の5枚の戻し方 32通りそれぞれで、引き直しを K 回試し、自分の2ターン目の終わりの盤面(軽いビーム)の平均で選ぶ
 // (1ターン目だけだとコスト4以上の切り札を必ず戻してしまう:M1)。
-// 戻し方どうしは同じ種の組を使う(比べる時のぶれを減らす)。残す札が同じになる戻し方は1回だけ計算する(M3)
+// 戻し方どうしは同じシードの組を使う(比べる時のぶれを減らす)。残す札が同じになる戻し方は1回だけ計算する(M3)
 import { legalActions, step, aKind, AK, pack, type GameState, type Action, type Side } from "../engine/index.ts";
 import { evaluate } from "./eval.ts";
 import { nextU32 } from "../engine/rng.ts";

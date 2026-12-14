@@ -1,12 +1,12 @@
 // Phase 4:Determinized PUCT(SO-ISMCTS。Neon E0 4往復目 [Q2])
 // ・1本の木。毎反復ルートで determinize して、木の中では clone せずに破壊的に step する
-// ・エッジのキーは手札の添字ではなく意味(actionSemKey)。同じカードの重複は1本にまとまる
+// ・エッジのキーは手札のインデックスではなく意味(actionSemKey)。同じカードの重複は1本にまとまる
 // ・各エッジは N(訪問)・W(価値の合計。ルート側から見た値)・logit(actionPrior)。P は毎反復、今合法な手だけで softmax(Neon C0 [Q1] P1・P2)
 // ・PUCT の分子は候補の総訪問数の平方根。未訪問の手の Q・Progressive Widening・rollout・scale・マリガンは指定で切り替え(既定は v1 の値。計測は handoff 07:2x)
 // ・葉は rollout(既定:葉が自分の番なら自分+相手の2ターン)をしてから tanh(evaluate/scale)
 // ・同じ自分のターンの間は木を持ち越す(Tree Reuse。createPuctBot)
 import {
-  legalActions, step, pack, aKind, aIndex, aTarget, aChoice, AK, CARDS, effCost, gu, gs, alive, unitsOf, U, S,
+  legalActions, step, pack, aKind, aIndex, aTarget, aChoice, AK, CARDS, effCost, gu, gs, alive, unitsOf, U, S, cloneGame,
   type GameState, type Action, type Side,
 } from "../engine/index.ts";
 import { nextU32 } from "../engine/rng.ts";
@@ -31,7 +31,7 @@ export interface SearchBudget {
   pwMul?: number;
   /** rollout の長さ:v2(木が相手の番に入っていれば今のターンだけ)| v1(葉が自分の番なら常に自分+相手の2ターン)。既定 v1 */
   horizon?: "v1" | "v2";
-  /** 葉の価値:hand(手組みの evaluate)| blend(0.7×学習済み+0.3×手組み。Neon C0 [Q3])。既定 blend(学習済みが無ければ hand) */
+  /** 葉の価値:hand(ヒューリスティック評価の evaluate)| blend(0.7×学習済み+0.3×ヒューリスティック評価。Neon C0 [Q3])。既定 blend(学習済みが無ければ hand) */
   valueModel?: "hand" | "blend";
   /** マリガン:何ターン目の終わりまで見るか(既定 1。2 は Neon C0 の M1 案) */
   mulliganTurns?: 1 | 2;
@@ -237,7 +237,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
   const me = truth.active as Side;
   // 既定は v1 の値(Neon C0 の値はミラー 60〜100試合で v1 を上回らなかった:handoff 07:2x)
   const sel: SelOpts = { cPuct: budget.cPuct ?? 1.4, fpuR: budget.fpuReduction === undefined ? null : budget.fpuReduction, pwBase: budget.pwBase ?? 6, pwMul: budget.pwMul ?? 2 };
-  // 既定は blend(SPRT で手組みに W29 L10・LLR 3.06 で採用。2026-12-14 08:5x)
+  // 既定は blend(SPRT でヒューリスティック評価に W29 L10・LLR 3.06 で採用。2026-12-14 08:5x)
   blendValue = (budget.valueModel ?? "blend") === "blend" && hasLearnedValue;
   const soft = (budget.rolloutMode ?? "softmax") === "softmax";
   const oppTurn = budget.rolloutOppTurn ?? true;
@@ -304,6 +304,18 @@ export interface PuctBotOpts extends SearchBudget {
   sampleTurns?: number;
 }
 
+/**
+ * この手で引く・ランダムが起きるか(山札が減る・乱数が進む)。起きるなら Tree Reuse をやめる:
+ * 子の訪問の記録は「引いた物が違う決定化の世界」の物なので、確定した手札で木を作り直す(Carbon B0)。
+ * 引いた・乱数が進んだという事実だけを見る(中身は見ない)
+ */
+function revealsInfo(g: GameState, a: Action): boolean {
+  const g2 = cloneGame(g);
+  const d0 = g2.players[0].deck.length, d1 = g2.players[1].deck.length, r0 = g2.rng;
+  step(g2, a);
+  return g2.rng !== r0 || g2.players[0].deck.length < d0 || g2.players[1].deck.length < d1;
+}
+
 /** 同じ自分のターンの間は木を持ち越す CPU(Tree Reuse)。対局ごとに1つ作る */
 export function createPuctBot(opts: PuctBotOpts = {}) {
   let reuse: PuctNode | null = null, turn = -1, side = -1, used = 0;
@@ -330,10 +342,11 @@ export function createPuctBot(opts: PuctBotOpts = {}) {
         let x = ((rs.v >>> 0) / 4294967296) * tot;
         for (let i = 0; i < acts.length; i++) {
           x -= ns[i];
-          if (x < 0) { reuse = r.root.edges.get(actionSemKey(g, acts[i]))?.child ?? null; return acts[i]; }
+          if (x < 0) { reuse = revealsInfo(g, acts[i]) ? null : r.root.edges.get(actionSemKey(g, acts[i]))?.child ?? null; return acts[i]; }
         }
       }
     }
+    if (reuse && revealsInfo(g, r.action)) reuse = null;
     return r.action;
   };
 }

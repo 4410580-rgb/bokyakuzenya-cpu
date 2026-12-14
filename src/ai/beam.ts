@@ -1,5 +1,5 @@
 // Phase 2:自分のターン終了までのビームサーチ(Neon E0 3往復目 [Q3])
-// 見えない情報(山札の順番・乱数)を知らないよう、探索用の写しでは山札を混ぜ直し、乱数を CPU 自身の種に替える
+// 見えない情報(山札の順番・乱数)を知らないよう、探索用のクローンでは山札をシャッフルし直し、乱数を CPU 自身のシードに替える
 import {
   cloneGame, legalActions, step, aKind, AK, CARDS, pack, type GameState, type Action, type Side,
 } from "../engine/index.ts";
@@ -12,7 +12,7 @@ export interface BeamOpts {
   maxDepth?: number;
   weights?: EvalWeights;
   seed?: number;
-  /** 既に決定化した写しを渡す時(マリガンの評価など)。二重に determinize しない */
+  /** 既に決定化したクローンを渡す時(マリガンの評価など)。二重に determinize しない */
   skipDeterminize?: boolean;
 }
 
@@ -20,7 +20,7 @@ export interface BeamResult {
   actions: Action[];
   score: number;
   nodes: number;
-  /** 一番良かった手順でターンを終えた後の盤面(探索用の写し) */
+  /** 一番良かった手順でターンを終えた後の盤面(探索用のクローン) */
   state: GameState;
 }
 
@@ -43,7 +43,8 @@ export function stateKey(g: GameState): string {
   const p = g.players[g.active];
   a = mix(a, p.ap); a = mix(a, p.apMax); a = mix(a, p.cardsPlayed); a = mix(a, p.attacksPlayed); a = mix(a, p.deck.length);
   // ターンをまたぐ準備(環行・ラモンナの狂気解放は前のターンの最後のスキルを拾う):順番が違えば別の盤面(Neon C0 [Q4])
-  a = mix(a, p.lastSkillDefId); a = mix(a, p.skillsPlayed); a = mix(a, p.apSpentThisTurn); a = mix(a, p.skillHistory.length ? p.skillHistory[p.skillHistory.length - 1] : 0);
+  a = mix(a, p.lastSkillDefId); a = mix(a, p.skillsPlayed); a = mix(a, p.apSpentThisTurn); const sh = p.skillHistory;
+  a = mix(a, sh.length ? sh[sh.length - 1] : 0); a = mix(a, sh.length > 1 ? sh[sh.length - 2] : 0); // 狂気解放が拾う直近2件(Carbon B0)
   let sum = 0, xor = 0;
   for (const c of p.hand) {
     let h = 2166136261;
@@ -57,7 +58,7 @@ export function stateKey(g: GameState): string {
   return `${a >>> 0}:${b >>> 0}:${g.turn}:${g.winner}`;
 }
 
-/** 探索用の写し:見えている情報だけから作り直す(相手の手札・山札の順番・乱数を覗かない) */
+/** 探索用のクローン:見えている情報だけから作り直す(相手の手札・山札の順番・乱数を覗かない) */
 function blind(g: GameState, seed: number): GameState {
   return determinize(g, g.active as Side, seed);
 }

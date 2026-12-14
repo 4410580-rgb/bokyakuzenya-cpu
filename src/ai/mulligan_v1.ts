@@ -1,7 +1,7 @@
 // 比べる用の v1(d146b37)。計測が済んだら消す
 // マリガン CPU(Neon E0 4往復目 [Q5])
 // 最初の5枚の戻し方 32通りそれぞれで、引き直しを K 回試し、自分の1ターン目の終わりの盤面(軽いビーム)の平均で選ぶ。
-// 戻し方どうしは同じ種の組を使う(比べる時のぶれを減らす)
+// 戻し方どうしは同じシードの組を使う(比べる時のぶれを減らす)
 import { legalActions, step, aKind, AK, pack, type GameState, type Action, type Side } from "../engine/index.ts";
 import { nextU32 } from "../engine/rng.ts";
 import { determinize } from "./belief.ts";

@@ -163,7 +163,7 @@ const burst = (u: number, target = -1): Act => (g) => step(g, pack(AK.Burst, u, 
 const endTurn: Act = (g) => step(g, pack(AK.EndTurn));
 const pick = (key: string): Act => (g) => { if (g.pending) { g.pending.options = [cardId(key)]; step(g, pack(AK.Pending, 0)); } };
 const seq = (...a: Act[]): Act => (g) => { for (const f of a) f(g); };
-/** ランダムの結果を記録に合わせる:乱数の種を探して、当たった敵の集合が hits と同じになる物を使う */
+/** ランダムの結果を記録に合わせる:乱数のシードを探して、当たった敵の集合が hits と同じになる物を使う */
 const randomHits = (hits: number[], act: Act): Act => (g) => {
   const want = [...hits].sort().join(",");
   for (let seed = 1; seed < 50000; seed++) {

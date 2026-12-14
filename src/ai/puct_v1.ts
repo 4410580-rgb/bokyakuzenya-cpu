@@ -1,7 +1,7 @@
 // 比べる用の v1(d146b37)。計測が済んだら消す
 // Phase 4:Determinized PUCT(SO-ISMCTS。Neon E0 4往復目 [Q2])
 // ・1本の木。毎反復ルートで determinize して、木の中では clone せずに破壊的に step する
-// ・エッジのキーは手札の添字ではなく意味(actionSemKey)。同じカードの重複は1本にまとまる
+// ・エッジのキーは手札のインデックスではなく意味(actionSemKey)。同じカードの重複は1本にまとまる
 // ・各エッジは N(訪問)・A(合法だった反復数)・W(価値の合計。ルート側から見た値)・P(事前確率)
 // ・Progressive Widening:P の上位 K(N)=min(L, 6+⌊2√N⌋) 本だけを候補にする
 // ・葉は「今のターンの終わり+相手1ターン」まで policy rollout してから tanh(evaluate/250)

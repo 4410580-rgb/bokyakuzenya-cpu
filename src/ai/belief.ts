@@ -18,10 +18,10 @@ function shuffle<T>(a: T[], s: { v: number }) {
 
 /**
  * viewer から見た決定化:
- * ・自分:手札はそのまま、山札は順番だけ混ぜる
- * ・相手:見えているカード(KnownToEnemy)は手札に固定。残りの手札と山札を合わせて混ぜ、同じ枚数ずつ配り直す。
+ * ・自分:手札はそのまま、山札は順番だけシャッフルする
+ * ・相手:見えているカード(KnownToEnemy)は手札に固定。残りの手札と山札を合わせてシャッフルし、同じ枚数ずつ配り直す。
  *   openDeck でない時は、まだ見せていないキーオーダー・運命の札を「見せていない物」からランダムに入れ替える
- * ・乱数の種も替える
+ * ・乱数のシードも替える
  */
 export function determinize(truth: GameState, viewer: Side, seed: number, opts: DeterminizeOpts = {}): GameState {
   const g = cloneGame(truth);

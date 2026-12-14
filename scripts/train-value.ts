@@ -66,7 +66,7 @@ let t = 0;
 const B = 256, b1 = 0.9, b2 = 0.999;
 const g = new Float64Array(DIM);
 for (let ep = 0; ep < epochs; ep++) {
-  // 混ぜる
+  // シャッフル
   for (let i = train.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const tmp = train[i]; train[i] = train[j]; train[j] = tmp; }
   for (let s = 0; s < train.length; s += B) {
     g.fill(0);

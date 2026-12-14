@@ -61,9 +61,7 @@ export function poisonPilotMove(g: GameState, opts: BeamOpts = {}): Action {
   const find = (key: string, ok: (a: Action) => boolean = () => true) => acts.find((a) => keyOf(g, a) === key && ok(a));
   const hasDecay = (u: number) => CARDS[gu(g, u, U.FateDefId)]?.key === "腐朽の贈り物";
   const mine = unitsOf(side).filter((u) => alive(g, u));
-  // 後の先は最優先(行動力と手札が増える)
-  const atk = find("後の先");
-  if (atk !== undefined) return atk;
+  // 後の先は序盤に打たない。毒の蔓延などを打ち終えて行動力が余った時に埋める(開発者 2026-12-14 17:28。下の「ターンの最後」で打つ。Carbon B0:凍結の前に直す)
   // 腐朽の贈り物:まだ付けていない生きている味方へ(後ろの方から。前列は倒れやすい)
   const decay = find("腐朽の贈り物", (a) => alive(g, aTarget(a)) && !hasDecay(aTarget(a)) && !gu(g, aTarget(a), U.FateDefId));
   const decayAny = decay ?? find("腐朽の贈り物", (a) => alive(g, aTarget(a)) && !hasDecay(aTarget(a)));
@@ -91,18 +89,22 @@ export function poisonPilotMove(g: GameState, opts: BeamOpts = {}): Action {
     su(view, ramonna, U.Madness, 99);
   }
   // 毒の蔓延・聖なる骨肉はターンの最後のスキルにする:ビームが終わろうとした時に打つ
+  const late = (k: string) => KEEP_LAST.has(k) || k === "後の先";
   const a = beamMove(view, opts);
   if (aKind(a) === AK.EndTurn) {
-    const last = acts.find((x) => KEEP_LAST.has(keyOf(g, x)));
+    const last = acts.find((x) => KEEP_LAST.has(keyOf(g, x))) ?? find("後の先");
     if (last !== undefined) return last;
   }
-  if (aKind(a) === AK.PlayCard && KEEP_LAST.has(keyOf(g, a))) {
-    // ビームが途中で打とうとしたら、他にやる事が無いかもう一度(その2枚を除いて)見る
+  if (aKind(a) === AK.PlayCard && late(keyOf(g, a))) {
+    // ビームが途中で打とうとしたら、他にやる事が無いかもう一度(毒の蔓延・聖なる骨肉・後の先を除いて)見る
     const v2 = cloneGame(view);
     const ph = v2.players[side].hand;
-    for (const c of ph) if (KEEP_LAST.has(CARDS[c.defId].key)) c.costMod += 99;
+    for (const c of ph) if (late(CARDS[c.defId].key)) c.costMod += 99;
     const b = beamMove(v2, opts);
     if (aKind(b) !== AK.EndTurn) return b;
+    // 他に無ければ、毒の蔓延・聖なる骨肉を先に、後の先はその後
+    const last = acts.find((x) => KEEP_LAST.has(keyOf(g, x)));
+    if (last !== undefined) return last;
   }
   return a;
 }
