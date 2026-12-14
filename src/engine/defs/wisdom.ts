@@ -48,7 +48,8 @@ char({ key: "ナウティラ", name: "ナウティラ", attr: "知恵", hp: 108,
     play(ctx) { for (const u of allies(ctx)) { applyStatus(ctx.g, u, S.Empower, 1); applyStatus(ctx.g, u, S.Barrier, 1); } } } });
 
 // ---- パンディア ----
-function steal(ctx: Ctx, from: number, n: number) { const got = loseMadness(ctx.g, from, n); gainMadness(ctx.g, ctx.self, got); }
+// 相手の持っている分だけ奪う。相手が0の時だけ1が入る(実機 2026-12-14 09:16・09:17。ゲーム側の特別な処理か不具合)
+function steal(ctx: Ctx, from: number, n: number) { const got = loseMadness(ctx.g, from, n); gainMadness(ctx.g, ctx.self, got > 0 ? got : 1); }
 card({ key: "パンディア/0①", name: "至高の喜び", kind: "skill", cost: 0, target: "anyOther", text: "他の対象に10ダメージ、その対象に狂気20",
   play(ctx, a) { hit(ctx, a.target, 10); gainMadness(ctx.g, a.target, 20); } });
 card({ key: "パンディア/2", name: "無限の空虚", kind: "skill", cost: 2, target: "anyOther", text: "他の対象に蓄力3、狂気30を奪い、虚無",

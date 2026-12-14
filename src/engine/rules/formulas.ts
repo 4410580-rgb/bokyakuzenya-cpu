@@ -110,12 +110,15 @@ export const START_MADNESS = 20;
 export const TURN_END_MADNESS = 10;
 
 /**
- * 不思議な効果(カレン・春の詩集・華麗な光景・無声の宴)の中身。仮のテーブル(検証リスト:どのバフ・デバフが出るか、確率)。
- * [状態, 点数] から等確率で1つ
+ * 不思議な効果(カレン・春の詩集・華麗な光景・無声の宴)の中身。実機のお試し戦闘で見えた物(2026-12-14 08:58〜09:08。全部かは未確認)。
+ * [状態, 点数] から等確率で1つ(開発者の観察:確率は同じ)。麻痺・纏着は5ダメージを伴う。遅延狂気・遅延治癒は下の印
  */
+export const MYST_DELAY_MADNESS = 1000;
+export const MYST_DELAY_HEAL = 1001;
 export const MYSTERY_BUFFS: [number, number][] = [
-  [4 /* Empower 強化 */, 1], [3 /* Sturdy 堅固 */, 1], [11 /* Barrier バリア */, 1], [1 /* Charge 蓄力 */, 2],
+  [MYST_DELAY_MADNESS, 30], [1 /* Charge 蓄力 */, 1], [12 /* Counter 反撃 */, 8], [11 /* Barrier バリア */, 1], [MYST_DELAY_HEAL, 20], [3 /* Sturdy 堅固 */, 1],
 ];
 export const MYSTERY_DEBUFFS: [number, number][] = [
-  [5 /* Weaken 倦怠 */, 1], [2 /* Vulnerable 軟化 */, 1], [20 /* Slow 鈍化 */, 1], [6 /* WeakPoint 弱点 */, 1],
+  [22 /* Void 虚無 */, 1], [5 /* Weaken 倦怠 */, 1], [13 /* Paralyze 麻痺(5ダメージ) */, 5], [21 /* Grief 重傷 */, 1], [16 /* Poison 毒 */, 5],
+  [15 /* Entangle 纏着(5ダメージ) */, 5], [20 /* Slow 鈍化 */, 1], [17 /* Bleed 出血 */, 10], [2 /* Vulnerable 軟化 */, 1],
 ];

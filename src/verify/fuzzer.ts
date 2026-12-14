@@ -18,7 +18,8 @@ export function checkInvariants(g: GameState): string[] {
     if (gs(g, u, S.Slow) > 3) e.push(`u${u} 鈍化=${gs(g, u, S.Slow)}`);
     for (let s = 0; s < S.NUM; s++) if (gs(g, u, s) < 0) e.push(`u${u} 状態${s}=${gs(g, u, s)}`);
     if (!alive(g, u)) {
-      if (sh !== 0 || md !== 0 || gu(g, u, U.FateDefId) !== 0) e.push(`u${u} 死亡なのにシールド・狂気・札が残る`);
+      if (sh !== 0 || gu(g, u, U.FateDefId) !== 0) e.push(`u${u} 死亡なのにシールド・札が残る`); // 狂気は残る(復活で死ぬ前のまま。実機 2026-12-14)
+      void md;
       for (let s = 0; s < S.NUM; s++) if (s !== S.DeathMatch && gs(g, u, s) !== 0) e.push(`u${u} 死亡なのに状態${s}=${gs(g, u, s)}`);
     }
   }

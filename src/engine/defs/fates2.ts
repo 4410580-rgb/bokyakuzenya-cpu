@@ -109,7 +109,7 @@ fate("職責", 4, "狂気解放後、他の味方に狂気25。あふれた分�
   afterBurst: (ctx, u) => {
     let over = 0;
     for (const v of allies(ctx.g, u)) if (v !== u) over += 25 - gainMadness(ctx.g, v, 25);
-    if (over > 0) gainMadness(ctx.g, u, Math.floor(over / 2));
+    if (over > 0) gainMadness(ctx.g, u, Math.ceil(over / 2)); // あふれた合計の半分を切り上げ(実機 2026-12-14 09:13)
   } });
 fate("精神集中", 4, "ターン終了時、手札の消費が最も高いカード1枚の消費-2。準備1", {
   onTurnEnd: (ctx, u) => {

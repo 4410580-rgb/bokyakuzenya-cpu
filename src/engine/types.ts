@@ -132,6 +132,7 @@ export interface PlayerState {
   enemySkillsThisTurn: number; // このターンに相手が使ったスキルの数(洞察)
   enemyKeyOrdersThisTurn: number; // このターンに相手が使ったキーオーダーの数(無声の宴)
   revealed: number[]; // 使って相手に見せたキーオーダー・運命の札の defId(決定化で重複を除く)
+  registered: number[]; // デッキに登録したキーオーダー・運命の札の defId(捨てた後に次の山札へ戻るのはこれだけ。開発者 2026-12-14)
   turnsTaken: number; // このプレイヤーが始めたターンの数
 }
 

@@ -41,7 +41,7 @@ function newPlayer(): PlayerState {
     ap: 0, apMax: 3, hand: [], deck: [], returnPool: [],
     cardsPlayed: 0, skillsPlayed: 0, attacksPlayed: 0, apSpentThisTurn: 0,
     lastSkillDefId: 0, skillHistory: [], turnsTaken: 0,
-    enemyLastSkillDefId: 0, thousandFoldBonus: 0, boxChildBonus: 0, enemySkillsThisTurn: 0, enemyKeyOrdersThisTurn: 0, revealed: [],
+    enemyLastSkillDefId: 0, thousandFoldBonus: 0, boxChildBonus: 0, enemySkillsThisTurn: 0, enemyKeyOrdersThisTurn: 0, revealed: [], registered: [],
   };
 }
 
@@ -88,6 +88,7 @@ export function newGame(teams: [Team, Team], seed: number, firstSide?: Side): Ga
     for (let slot = 0; slot < 4; slot++) p.deck.push(...baseCardsOf(g, side * 4 + slot));
     for (const k of t.keyOrders) p.deck.push(makeCard(g, cardId(k), -1));
     for (const k of t.fates) p.deck.push(makeCard(g, cardId(k), -1));
+    p.registered = [...t.keyOrders, ...t.fates].map(cardId);
     shuffle(g, p.deck);
     draw(g, side, 5);
   }
@@ -256,11 +257,22 @@ export function featherSeed(g: GameState, u: number, n: number): number {
   return v;
 }
 
-/** 不思議な効果(中身は formulas の仮のテーブル) */
+/** 不思議な効果(実機 2026-12-14:中身は formulas のテーブル、均等の確率) */
+let mystMad = -1, mystHeal = -1;
 export function applyMystery(g: GameState, u: number, buff: boolean) {
+  if (!alive(g, u)) return;
   const t = buff ? F.MYSTERY_BUFFS : F.MYSTERY_DEBUFFS;
   const [s, n] = t[rand(g, t.length)];
-  applyStatus(g, u, s as S, n);
+  const ctx: Ctx = { g, side: enemySide(sideOf(u)), self: -1, card: null, src: SourceKind.Other };
+  if (s === F.MYST_DELAY_MADNESS) {
+    if (mystMad < 0) mystMad = registerDelayed((c, d) => { gainMadness(c.g, d.targetUnit, d.value); });
+    addDelayed(g, { side: sideOf(u), kind: DelayedKind.Madness, sourceUnit: u, targetUnit: u, effectId: mystMad, value: n });
+  } else if (s === F.MYST_DELAY_HEAL) {
+    if (mystHeal < 0) mystHeal = registerDelayed((c, d) => { healFlat(c.g, d.targetUnit, d.value); });
+    addDelayed(g, { side: sideOf(u), kind: DelayedKind.Heal, sourceUnit: u, targetUnit: u, effectId: mystHeal, value: n });
+  } else if (s === S.Paralyze) hit(ctx, u, n, { kind: DK.Paralyze });
+  else if (s === S.Entangle) hit(ctx, u, n, { kind: DK.Entangle });
+  else applyStatus(g, u, s as S, n);
 }
 
 // ---------- 狂気 ----------
@@ -601,7 +613,7 @@ function kill(ctx: Ctx, u: number) {
   const g = ctx.g;
   const side = sideOf(u);
   const fateId = gs(g, u, S.FateDisabledThisTurn) > 0 ? 0 : gu(g, u, U.FateDefId);
-  su(g, u, U.Alive, 0); su(g, u, U.Hp, 0); su(g, u, U.Shield, 0); su(g, u, U.Madness, 0);
+  su(g, u, U.Alive, 0); su(g, u, U.Hp, 0); su(g, u, U.Shield, 0); // 狂気は残す(復活すると死ぬ前のまま。開発者 2026-12-14 09:32)
   su(g, u, U.FateDefId, 0); su(g, u, U.FateCounter, 0); su(g, u, U.FateTurnUsed, 0);
   const dm = gs(g, u, S.DeathMatch);
   g.st.fill(0, u * S.NUM, (u + 1) * S.NUM);
@@ -626,8 +638,9 @@ export function revive(ctx: Ctx, u: number, hp: number): boolean {
   g.st.fill(0, u * S.NUM, (u + 1) * S.NUM); // 状態は全部リセット(ユーザー確認)
   ss(g, u, S.DeathMatch, dm);
   su(g, u, U.Alive, 1);
+  su(g, u, U.MaxHp, gu(g, u, U.InitMaxHp)); // 最大ライフも初めの値に戻る(開発者 2026-12-14 09:33)
   su(g, u, U.Hp, Math.max(1, Math.min(hp, gu(g, u, U.MaxHp))));
-  su(g, u, U.Shield, 0); su(g, u, U.Madness, 0);
+  su(g, u, U.Shield, 0);
   // そのすべてのカードを山札に戻す
   const p = g.players[sideOf(u)];
   for (const c of baseCardsOf(g, u)) p.deck.splice(rand(g, p.deck.length + 1), 0, c);
@@ -675,6 +688,7 @@ export function draw(g: GameState, side: Side, n: number): CardInst[] {
     const c = p.deck.pop()!;
     p.hand.push(c);
     got.push(c);
+    if (p.deck.length === 0) rebuildDeck(g, side); // 山札は0枚になった瞬間に作り直す(開発者 2026-12-14)
   }
   return got;
 }
@@ -686,7 +700,7 @@ export function gainCard(g: GameState, side: Side, defId: number, owner: number,
   if (owner >= 0 && !alive(g, owner)) return null; // 死亡したキャラのカードは受け取らない
   const c = makeCard(g, defId, owner);
   c.costMod = costMod;
-  c.flags |= CardFlag.KnownToEnemy; // 効果で手札に入ったカードは相手に見えている(仮決め)
+  // 効果で手札に入ったカードは相手に見えない(開発者 2026-12-14 09:30)。KnownToEnemy は付けない
   p.hand.push(c);
   return c;
 }
@@ -704,7 +718,7 @@ export function addToDeckRandom(g: GameState, side: Side, c: CardInst) {
   p.deck.splice(rand(g, p.deck.length + 1), 0, c);
 }
 
-/** 手札を捨てる。キーオーダー・運命の札は次の山札に入る */
+/** 手札を捨てる。登録したキーオーダー・運命の札は次の山札に入る */
 export function discardWhere(ctx: Ctx, side: Side, pred: (c: CardInst) => boolean): number {
   const g = ctx.g;
   const p = g.players[side];
@@ -714,8 +728,9 @@ export function discardWhere(ctx: Ctx, side: Side, pred: (c: CardInst) => boolea
   p.hand = keep;
   for (const c of gone) {
     const d = CARDS[c.defId];
-    if ((d.kind === "keyOrder" || d.kind === "fate") && !d.derived) {
-      if (c.defId !== c.origDefId) { c.defId = c.origDefId; c.costMod = 0; }
+    // 次の山札に戻るのは、デッキに登録したキーオーダー・運命の札だけ(手に入れた物は戻らない。開発者 2026-12-14)
+    if ((CARDS[c.origDefId].kind === "keyOrder" || CARDS[c.origDefId].kind === "fate") && !d.derived && p.registered.includes(c.origDefId)) {
+      if (c.defId !== c.origDefId) { c.defId = c.origDefId; c.costMod = 0; c.owner = -1; } // 変化したキーオーダー(灰霧の正体など)は元に戻す
       p.returnPool.push(c);
     }
     if (c.buriedPain > 0) buriedPainShield(ctx, c);
@@ -894,12 +909,14 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   }
   if (d.kind === "skill") {
     if (self >= 0 && alive(g, self)) fateOf(g, self)?.onSkillAfter?.(ctx, self, c);
-    // カエクスの狂気解放:このターンの次の3回のスキル使用後に蓄力1(使ったのが誰でも。仮決め)
-    for (const u of unitsOf(side)) {
-      const k = gs(g, u, S.KaexSkillLeft);
-      if (k > 0 && alive(g, u)) { applyStatus(g, u, S.Charge, 1); ss(g, u, S.KaexSkillLeft, k - 1); }
+    // カエクスの狂気解放:このターンの次の3回の「カエクス自身の」スキル使用後に蓄力1(開発者 2026-12-14 09:25)
+    if (self >= 0 && alive(g, self)) {
+      const k = gs(g, self, S.KaexSkillLeft);
+      if (k > 0) { applyStatus(g, self, S.Charge, 1); ss(g, self, S.KaexSkillLeft, k - 1); }
     }
     ep.enemyLastSkillDefId = c.defId;
+    // 星の擬態:相手がスキルを使った直後にその場で変わる(開発者 2026-12-14 09:29)
+    for (const h of ep.hand) if (CARDS[h.origDefId].key === "星の擬態") { h.defId = c.defId; h.costMod = -1; }
     ep.enemySkillsThisTurn++;
     eachFate(g, enemySide(side), (h, owner) => h.onEnemySkill?.(ctx, owner, c));
   } else if (d.kind === "keyOrder") {
@@ -922,7 +939,11 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   let back = false;
   if (d.phantom || c.flags & CardFlag.Phantom) { c.costMod += 1; c.phantomDisc = 0; back = true; }
   if (d.uses) { c.usesLeft--; if (c.usesLeft > 0) back = true; }
-  if (back && (self < 0 || alive(g, self)) && p.hand.length < handLimit(g, side)) { c.flags |= CardFlag.KnownToEnemy; p.hand.push(c); }
+  if (back && CARDS[c.origDefId].key === "春の詩集") {
+    // 春の詩集:献詩の後は相手の手札へ移る(開発者 2026-12-14)
+    const op = enemySide(side);
+    if (g.players[op].hand.length < handLimit(g, op)) { c.flags |= CardFlag.KnownToEnemy; g.players[op].hand.push(c); }
+  } else if (back && (self < 0 || alive(g, self)) && p.hand.length < handLimit(g, side)) { c.flags |= CardFlag.KnownToEnemy; p.hand.push(c); }
   if ((d.kind === "keyOrder" || d.kind === "fate") && !d.derived && !p.revealed.includes(c.origDefId)) p.revealed.push(c.origDefId);
   if (c.buriedPain > 0) buriedPainShield(ctx, c);
   for (const h of p.hand.slice()) {
@@ -1021,7 +1042,8 @@ function startTurn(g: GameState) {
     g.round++;
     if (g.round === 8 || g.round === 9) for (let u = 0; u < 8; u++) ss(g, u, S.DeathMatch, Math.min(2, gs(g, u, S.DeathMatch) + 1));
   }
-  for (let u = 0; u < 8; u++) {
+  // 「前ターン開始時」=自分の1つ前のターンの開始時(開発者 2026-12-14 C4)。自分のターンの開始時だけ記録を回す
+  for (const u of unitsOf(side)) {
     su(g, u, U.PrevTurnHp, gu(g, u, U.CurTurnHp)); su(g, u, U.PrevTurnShield, gu(g, u, U.CurTurnShield));
     su(g, u, U.CurTurnHp, gu(g, u, U.Hp)); su(g, u, U.CurTurnShield, gu(g, u, U.Shield));
   }

@@ -20,9 +20,15 @@ card({ key: "安息の口づけ", name: "安息の口づけ", kind: "fate", cost
   fate: {
     onEquip: (ctx, u) => applyStatus(ctx.g, u, S.SpecialEff, 3),
     onKill: (ctx, _u, victim, overkill) => {
-      if (overkill <= 0) return;
-      const b = behind(ctx.g, victim);
-      if (b >= 0) hit({ ...ctx, self: -1, card: null, src: SourceKind.Other }, b, overkill, { kind: DK.Normal });
+      // 超過で後ろの敵も倒れたら、余りはさらに後ろへ続く(実機 2026-12-14 09:32)
+      let rest = overkill, v = victim;
+      while (rest > 0) {
+        const b = behind(ctx.g, v);
+        if (b < 0) break;
+        const r = hit({ ...ctx, self: -1, card: null, src: SourceKind.Other }, b, rest, { kind: DK.Normal });
+        if (!r.kills) break;
+        rest = r.overkill; v = b;
+      }
     },
   } });
 

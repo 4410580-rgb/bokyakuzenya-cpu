@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  newGame, hit, gu, su, ss, gs, U, S, SourceKind, CARD_BY_KEY, cardId, DK, makeCard, step, pack, AK,
+  newGame, hit, gu, su, ss, gs, U, S, SourceKind, CARD_BY_KEY, cardId, DK, makeCard, step, pack, AK, revive,
   type GameState, type Ctx,
 } from "../src/engine/index.ts";
 import { PROTO_TEAMS } from "../src/verify/teams.ts";
@@ -124,4 +124,27 @@ test("開発者 04:51:旅の荷物は相手の覚醒体も選べ、相手の運�
   assert.equal(gu(g, ENEMY, U.FateDefId), cardId("落日")); // 相手の札はそのまま
   assert.equal(g.players[0].hand.length, n + 1);
   assert.equal(g.players[0].hand[n].defId, cardId("落日"));
+});
+
+test("実機 2026-12-14:復活すると狂気は死ぬ前のまま、最大ライフは初めの値に戻る", () => {
+  const g = fresh();
+  su(g, SAL, U.MaxHp, 150); su(g, SAL, U.Madness, 70); su(g, SAL, U.Hp, 5);
+  const ctx: Ctx = { g, side: 1, self: -1, card: null, src: SourceKind.Other };
+  hit(ctx, SAL, 50);
+  assert.equal(gu(g, SAL, U.Alive), 0);
+  assert.ok(revive(ctx, SAL, 15));
+  assert.equal(gu(g, SAL, U.Madness), 70);
+  assert.equal(gu(g, SAL, U.MaxHp), gu(g, SAL, U.InitMaxHp));
+  assert.equal(gu(g, SAL, U.Hp), 15);
+});
+
+test("実機 2026-12-14:春の詩集は献詩の後、相手の手札へ移る", () => {
+  const g = fresh();
+  const n1 = g.players[1].hand.length;
+  const c = makeCard(g, cardId("春の詩集"), -1);
+  g.players[0].hand.push(c);
+  step(g, pack(AK.PlayCard, g.players[0].hand.length - 1, 15, 2));
+  assert.ok(!g.players[0].hand.includes(c));
+  assert.equal(g.players[1].hand.length, n1 + 1);
+  assert.equal(g.players[1].hand[n1].usesLeft, 1);
 });

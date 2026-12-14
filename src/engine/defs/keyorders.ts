@@ -96,6 +96,7 @@ card({ key: "灰霧の正体", name: "灰霧の正体", kind: "keyOrder", cost: 
     const id = ctx.g.players[ctx.side].lastSkillDefId;
     if (!id) return;
     const owner = ownerOfSkill(ctx.g, ctx.side, id);
+    if (owner >= 0 && !alive(ctx.g, owner)) return; // 死んだキャラのスキルには変わらない
     self.defId = id; self.costMod = -2; self.owner = owner;
   },
   retainAfterPlay(ctx, self, played) {

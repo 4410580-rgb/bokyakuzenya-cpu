@@ -114,15 +114,15 @@ char({ key: "ヘロット", name: "ヘロット", attr: "闘争", hp: 108, skill
 
 // ---- 血ノ鎖・ヘロット ----
 card({ key: "血ノ鎖・ヘロット/0", name: "血ノ鎖0", kind: "skill", cost: 0, target: "none", text: "前列の敵に20ダメージ、その半分のライフを失う",
-  play(ctx) { const t = frontOf(ctx.g, enemySide(ctx.side)); if (t >= 0) { const r = hit(ctx, t, 20); loseLife(ctx, ctx.self, Math.floor(r.dealt / 2)); } } });
+  play(ctx) { const t = frontOf(ctx.g, enemySide(ctx.side)); if (t >= 0) { const r = hit(ctx, t, 20); loseLife(ctx, ctx.self, Math.floor(r.final / 2)); } } });
 card({ key: "血ノ鎖・ヘロット/1", name: "血ノ鎖1", kind: "skill", cost: 1, target: "none", text: "挑発を持つ敵を優先してランダムに20ダメージ、その半分のライフを失う",
   play(ctx) {
     const tt = tauntedOf(ctx.g, enemySide(ctx.side));
     const t = tt.length ? tt[rand(ctx.g, tt.length)] : randomLiving(ctx.g, enemySide(ctx.side));
-    if (t >= 0) { const r = hit(ctx, t, 20); loseLife(ctx, ctx.self, Math.floor(r.dealt / 2)); }
+    if (t >= 0) { const r = hit(ctx, t, 20); loseLife(ctx, ctx.self, Math.floor(r.final / 2)); }
   } });
 card({ key: "血ノ鎖・ヘロット/2", name: "血ノ鎖2", kind: "skill", cost: 2, target: "none", text: "敵全員に12ダメージ、合計の半分のライフを失う",
-  play(ctx) { const r = hitAllEnemies(ctx, 12); loseLife(ctx, ctx.self, Math.floor(r.dealt / 2)); } });
+  play(ctx) { const r = hitAllEnemies(ctx, 12); loseLife(ctx, ctx.self, Math.floor(r.final / 2)); } });
 char({ key: "血ノ鎖・ヘロット", name: "血ノ鎖・ヘロット", attr: "闘争", hp: 110, skills: ["血ノ鎖・ヘロット/0", "血ノ鎖・ヘロット/1", "血ノ鎖・ヘロット/2"],
   burst: { target: "none", text: "ランダムな敵に30ダメージ。失ったライフ2ごとに+1",
     play(ctx) { const t = randomLiving(ctx.g, enemySide(ctx.side)); if (t >= 0) hit(ctx, t, 30 + Math.floor(lost(ctx) / 2)); } } });
@@ -137,7 +137,7 @@ card({ key: "カエクス/2①", name: "カエクス2①", kind: "skill", cost: 
     }
   } });
 card({ key: "カエクス/2②", name: "カエクス2②", kind: "skill", asAttack: true, cost: 2, uses: 3, target: "none", text: "ランダムに8ダメージ、半分の反撃。「攻撃」扱い・3回使用可能",
-  play(ctx) { const r = hitRandom(ctx, 8, 1, atkOpts(ctx)); applyStatus(ctx.g, ctx.self, S.Counter, Math.floor(r.dealt / 2)); } });
+  play(ctx) { const r = hitRandom(ctx, 8, 1, atkOpts(ctx)); applyStatus(ctx.g, ctx.self, S.Counter, Math.floor(r.final / 2)); } });
 card({ key: "カエクス/1", name: "カエクス1", kind: "skill", cost: 1, target: "enemy", text: "重傷にし、6ダメージ、貫通",
   play(ctx, a) {
     const b = behind(ctx.g, a.target);
@@ -156,7 +156,7 @@ card({ key: "ゴリアテ/3", name: "部族仕込み", kind: "skill", cost: 3, t
 card({ key: "ゴリアテ/2②", name: "巨刃の重殺", kind: "skill", cost: 2, target: "enemy", text: "12ダメージ。撃破したら狂気60",
   play(ctx, a) { const r = hit(ctx, a.target, 12); if (r.kills) gainMadness(ctx.g, ctx.self, 60); } });
 char({ key: "ゴリアテ", name: "ゴリアテ", attr: "闘争", hp: 118, skills: ["ゴリアテ/2①", "ゴリアテ/3", "ゴリアテ/2②"],
-  burst: { target: "enemy", text: "28ダメージ、半分回復", play(ctx, a) { const r = hit(ctx, a.target, 28); healFlat(ctx.g, ctx.self, Math.floor(r.dealt / 2)); } } });
+  burst: { target: "enemy", text: "28ダメージ、半分回復", play(ctx, a) { const r = hit(ctx, a.target, 28); healFlat(ctx.g, ctx.self, Math.floor(r.final / 2)); } } });
 
 // ---- ダフォダイル ----
 card({ key: "ダフォダイル/2", name: "千面重畳", kind: "skill", cost: 2, target: "enemy", text: "16ダメージ。このカードを山札に戻し、すべての千面重畳+4",
