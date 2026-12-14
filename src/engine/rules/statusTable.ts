@@ -50,7 +50,8 @@ def(S.FullParalyze, { kind: Kind.Debuff, removable: false, expire: Expire.Never,
 def(S.Entangle, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 }); // 持ち主のターン終了時(自分に付けたら付けたターンの終わり。実機 2026-12-14)
 def(S.Poison, { kind: Kind.Debuff, removable: true, expire: Expire.Never, max: 0 });
 def(S.Bleed, { kind: Kind.Debuff, removable: true, expire: Expire.Never, max: 0 }); // 持ち主のターン終了で発動して消える
-def(S.Coma, { kind: Kind.Debuff, removable: false, expire: Expire.OwnTurnEnd, max: 1 }); // 持ち主のターン終了時(実機 2026-12-14:自分のターンに付けばその終わり、相手のターンなら次の自分のターンの終わり)
+def(S.Coma, { kind: Kind.Debuff, removable: true, // デバフ解除で消える(開発者 2026-12-14 12:27。昏睡耐性は消えない)
+   expire: Expire.OwnTurnEnd, max: 1 }); // 持ち主のターン終了時(実機 2026-12-14:自分のターンに付けばその終わり、相手のターンなら次の自分のターンの終わり)
 def(S.ComaResist, { kind: Kind.Other, removable: false, expire: Expire.Never, max: 1 });
 def(S.Slow, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 3 });
 def(S.Grief, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 });
