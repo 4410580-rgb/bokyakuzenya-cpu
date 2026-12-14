@@ -56,3 +56,29 @@ test("回帰の扉を越え:戻った味方の最大ライフは死ぬ前の最�
   assert.equal(gu(g, A, U.MaxHp), 110);
   assert.equal(gu(g, A, U.Hp), 100);
 });
+
+test("安息の口づけの超過・腐朽の贈り物に、後ろの敵の反撃が装備者へ返る(お試し戦闘 17:00)", () => {
+  const g = newGame([POISON_DECK, POISON_DECK], 9, 0);
+  step(g, pack(AK.Mulligan, 0)); step(g, pack(AK.Mulligan, 0));
+  for (let u = 0; u < 8; u++) { su(g, u, U.Shield, 0); for (let s = 0; s < S.NUM; s++) ss(g, u, s as S, 0); su(g, u, U.MaxHp, 100); su(g, u, U.Hp, 100); }
+  const SAL = 3;
+  su(g, SAL, U.Hp, 97);
+  su(g, SAL, U.FateDefId, cardId("安息の口づけ")); ss(g, SAL, S.SpecialEff, 3);
+  su(g, 4, U.Hp, 9); ss(g, 5, S.Counter, 8);
+  g.players[0].hand = [makeCard(g, cardId("攻撃"), SAL)];
+  step(g, pack(AK.PlayCard, 0));
+  assert.equal(gu(g, 4, U.Alive), 0);
+  assert.equal(gu(g, 5, U.Hp), 96); // 13 で残り9 → 後ろへ4
+  assert.equal(gu(g, SAL, U.Hp), 89); // 反撃8 が返る
+});
+
+test("腐朽の贈り物にも反撃が返る(お試し戦闘 17:00)", () => {
+  const g = newGame([POISON_DECK, POISON_DECK], 11, 0);
+  step(g, pack(AK.Mulligan, 0)); step(g, pack(AK.Mulligan, 0));
+  for (let u = 0; u < 8; u++) { su(g, u, U.Shield, 0); for (let s = 0; s < S.NUM; s++) ss(g, u, s as S, 0); su(g, u, U.MaxHp, 100); su(g, u, U.Hp, 90); }
+  su(g, 6, U.Hp, 100); ss(g, 6, S.Counter, 8);
+  su(g, NIM, U.FateDefId, cardId("腐朽の贈り物"));
+  step(g, pack(AK.EndTurn));
+  assert.equal(gu(g, 6, U.Hp), 96);
+  assert.equal(gu(g, NIM, U.Hp), 82); // 反撃8
+});
