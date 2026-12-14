@@ -20,8 +20,8 @@ const uc = (ctx: Ctx, u: number): Ctx => ({ ...ctx, self: u, side: sideOf(u), ca
 const atkTarget = (ctx: Ctx, u: number, t: number) => (t >= 0 ? t : frontOf(ctx.g, enemySide(sideOf(u))));
 const pct = (src: number, aspect: Aspect, kinds: number, aspects: Aspect, v: number) => ((src & kinds) && (aspect & aspects) ? v : 0);
 
-function fate(key: string, cost: number, text: string, f: FateHooks, extra: { prepare?: number; target?: TargetSpec } = {}) {
-  card({ key, name: key, kind: "fate", cost, target: extra.target ?? "allyAny", text, prepare: extra.prepare, play() {}, fate: f });
+function fate(key: string, cost: number, text: string, f: FateHooks, extra: { prepare?: number; target?: TargetSpec; phantom?: boolean } = {}) {
+  card({ key, name: key, kind: "fate", cost, target: extra.target ?? "allyAny", text, prepare: extra.prepare, phantom: extra.phantom, play() {}, fate: f });
 }
 const DELAY_MADNESS = registerDelayed((ctx, d) => { gainMadness(ctx.g, d.targetUnit, d.value); });
 const DELAY_HEAL_ALL = registerDelayed((ctx, d) => { for (const u of livingOf(ctx.g, ctx.side)) heal(ctx, u, d.value); });
@@ -59,7 +59,7 @@ fate("無垢なる純銀", 2, "味方の死亡後、10シールドと、その�
   } });
 fate("桜花の幻想", 2, "装備時に特効1。他の味方が狂気解放すると一期一会(この装備者と同じ特効)", {
   onEquip: (ctx, u) => applyStatus(ctx.g, u, S.SpecialEff, 1),
-  onAllyBurst: (ctx, u, actor) => { for (const v of allies(ctx.g, u)) ss(ctx.g, v, S.OnceInLifetime, 0); ss(ctx.g, actor, S.OnceInLifetime, 1); },
+  onAllyBurst: (ctx, u, actor) => { for (const v of allies(ctx.g, u)) ss(ctx.g, v, S.OnceInLifetime, 0); if (alive(ctx.g, actor)) ss(ctx.g, actor, S.OnceInLifetime, 1); },
   teamPowerPct: (g, owner, actor) => (actor !== owner && gs(g, actor, S.OnceInLifetime) > 0 ? 10 * gs(g, owner, S.SpecialEff) : 0) });
 fate("夢遊の異界", 4, "装備時に最大ライフ+30。ターン終了時に10回復(ライフが低いほど増え、最大2倍)", {
   onEquip: (ctx, u) => { su(ctx.g, u, U.MaxHp, gu(ctx.g, u, U.MaxHp) + 30); su(ctx.g, u, U.Hp, gu(ctx.g, u, U.Hp) + 30); },
@@ -70,9 +70,9 @@ fate("霊魂同調", 1, "味方が死亡すると狂気30、復活した味方�
   onAllyDeath: (ctx, u) => { if (counter(ctx.g, u) < 3 && gu(ctx.g, u, U.Madness) < 100) { gainMadness(ctx.g, u, 30); setCounter(ctx.g, u, counter(ctx.g, u) + 1); } },
   onAllyRevive: (ctx, u, r) => { if (counter(ctx.g, u) < 3 && gu(ctx.g, r, U.Madness) < 100) { gainMadness(ctx.g, r, 30); setCounter(ctx.g, u, counter(ctx.g, u) + 1); } } });
 fate("私的な休息", 2, "狂気解放後、次に与えるダメージが2倍", { afterBurst: (ctx, u) => ss(ctx.g, u, S.PrivateRestNext2x, 1) });
-fate("不屈の意志", 5, "「攻撃」のダメージ+100%、自身を堅固(仮:装備時と自分のターン開始時)", {
+fate("不屈の意志", 5, "「攻撃」のダメージ+100%、「攻撃」の後に自身を堅固(実機 2026-12-14)", {
   powerPct: (_g, _u, src, asp) => pct(src, asp, ATK, Aspect.Damage, 100),
-  onEquip: (ctx, u) => applyStatus(ctx.g, u, S.Sturdy, 1), onTurnStart: (ctx, u) => applyStatus(ctx.g, u, S.Sturdy, 1) });
+  onAttackAfter: (ctx, u) => applyStatus(ctx.g, u, S.Sturdy, 1) });
 fate("奇体の反噬", 4, "狂気解放後、狂気40", { afterBurst: (ctx, u) => { gainMadness(ctx.g, u, 40); } });
 fate("記憶螺旋", 2, "手札上限+2", { handLimit: 2 });
 fate("痛みを越えて", 3, "狂気解放の前に強化と堅固", { beforeBurst: (ctx, u) => { applyStatus(ctx.g, u, S.Empower, 1); applyStatus(ctx.g, u, S.Sturdy, 1); } });
@@ -131,8 +131,9 @@ fate("親友へ", 2, "狂気解放後、ライフ+シールドが最も低い味
 fate("記憶障害", 2, "狂気解放後、行動力2。次のターンから行動力を1前借り(仮:1回)", {
   afterBurst: (ctx, u) => { ctx.g.players[sideOf(u)].ap += 2; ss(ctx.g, u, S.ApBorrow, gs(ctx.g, u, S.ApBorrow) + 1); } });
 fate("心の障壁", 2, "狂気解放後、味方全員に15シールド", { afterBurst: (ctx, u) => { for (const v of allies(ctx.g, u)) addShield(uc(ctx, u), v, 15); } });
-fate("臨界点", 3, "「攻撃」は軟化の敵を優先。装備時とターン終了時に蓄力1", {
-  overrideAttackTarget: (ctx, u, t) => foes(ctx.g, u).find((x) => gs(ctx.g, x, S.Vulnerable) > 0) ?? t,
+// 実際の処理(実機 2026-12-14 B3):軟化の敵を優先する処理は無い。「攻撃」は対象を軟化にしてから当たる
+fate("臨界点", 3, "「攻撃」は対象を軟化にしてから当たる。装備時とターン終了時に蓄力1", {
+  onAttackBefore: (ctx, u, t) => { const x = atkTarget(ctx, u, t); if (x >= 0) applyStatus(ctx.g, x, S.Vulnerable, 1); },
   onEquip: (ctx, u) => applyStatus(ctx.g, u, S.Charge, 1), onTurnEnd: (ctx, u) => applyStatus(ctx.g, u, S.Charge, 1) });
 fate("貴族の杖", 3, "装備時に自身を昏睡。狂気解放の前に味方全員のデバフ解除", {
   onEquip: (ctx, u) => ss(ctx.g, u, S.Coma, 1), beforeBurst: (ctx, u) => { for (const v of allies(ctx.g, u)) cleanse(uc(ctx, u), ctx.g, v, "debuff"); } });
@@ -309,7 +310,7 @@ const rotate = (ctx: Ctx, u: number) => {
   const sk = CHAR_LIST[ctx.g.charIds[u]].skills.map(cardId);
   for (const c of ctx.g.players[sideOf(u)].hand) {
     const i = sk.indexOf(c.defId);
-    if (c.owner === u && i >= 0) c.defId = sk[(i + 1) % sk.length];
+    if (c.owner === u && i >= 0) c.defId = sk[(i + sk.length - 1) % sk.length]; // デッキ欄の下から上へ(3→2→1→3。実機 2026-12-14)
   }
 };
 fate("昔日の花と詩", 1, "装備時と「攻撃」使用時、手札の装備者の非派生スキルが順番に他のスキルに変わる", { onEquip: rotate, onAttackAfter: (ctx, u) => rotate(ctx, u) });
@@ -320,7 +321,8 @@ fate("百万の寵愛の眼", 1, "敵の死亡後、特効1。その敵の最も
     if (sk.length) { const d = sk.reduce((a, b) => ((b.cost as number) > (a.cost as number) ? b : a)); const c = gainCard(ctx.g, sideOf(u), d.id, u); if (c) c.flags |= 2; }
   } });
 fate("氷河の眠り", 1, "装備時に極上の睡眠3", { onEquip: (ctx, u) => ss(ctx.g, u, S.BlissfulSleep, 3) });
-fate("運命のルーレット", 3, "スキルのダメージ・治癒・シールド+10〜30%(仮:幻影は付けない)", { powerPct: (g, _u, src, asp) => (src & SKL && asp ? 10 + rand(g, 21) : 0) });
+// 札そのものが幻影(装備した後は手札に戻り、ターン終了時に手札にあれば捨てる。実機 2026-12-14 F2②)
+fate("運命のルーレット", 3, "スキルのダメージ・治癒・シールド+10〜30%。幻影", { powerPct: (g, _u, src, asp) => (src & SKL && asp ? 10 + rand(g, 21) : 0) }, { phantom: true });
 fate("真理の門", 2, "装備者のスキルを初めて使った後、装備者のスキルを1枚引く(毎ターン1回)", {
   onSkillAfter: (ctx, u) => {
     if (!once(ctx.g, u)) return;

@@ -95,7 +95,9 @@ card({ key: "灰霧の正体", name: "灰霧の正体", kind: "keyOrder", cost: 
   retainTurnEnd(ctx, self) {
     const id = ctx.g.players[ctx.side].lastSkillDefId;
     if (!id) return;
-    const owner = ownerOfSkill(ctx.g, ctx.side, id);
+    // 持ち主は最後にスキルを出した味方(実機 2026-12-14 E2④)
+    const lo = ctx.g.players[ctx.side].lastSkillOwner;
+    const owner = lo >= 0 ? lo : ownerOfSkill(ctx.g, ctx.side, id);
     if (owner >= 0 && !alive(ctx.g, owner)) return; // 死んだキャラのスキルには変わらない
     self.defId = id; self.costMod = -2; self.owner = owner;
   },
@@ -124,7 +126,8 @@ KO("扉の彼方の真実", "味方1体が、敵の手札の行動力消費が�
   if (!eh.length) return;
   let best = eh[0];
   for (const c of eh) if (effCost(ctx.g, enemySide(ctx.side), c) > effCost(ctx.g, enemySide(ctx.side), best)) best = c;
-  for (let i = 0; i < 2; i++) { const c = gainCard(ctx.g, ctx.side, best.defId, a.target); if (c) c.costMod = best.costMod - 2; }
+  // 写すのはカードの定義だけ(元の準備・消費の減り・青石の玉座は引き継がない。持ち主は選んだ味方。実機 2026-12-14 E2①②)
+  for (let i = 0; i < 2; i++) { const c = gainCard(ctx.g, ctx.side, best.origDefId, a.target); if (c) c.costMod = -2; }
 });
 KO("銀嶺の覚悟", "任意の対象に挑発とバリア3", "any", (ctx, a) => { applyStatus(ctx.g, a.target, S.Taunt, 1); applyStatus(ctx.g, a.target, S.Barrier, 3); });
 KO("一発の銃声", "任意の対象にランダムな運命の札を装備させる。使い切っていなければ相手の山札へ。3回使用可能", "any", (ctx, a) => {

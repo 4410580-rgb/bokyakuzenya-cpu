@@ -23,7 +23,9 @@ export function randomTeam(seed: number): Team {
   for (let i = chars.length - 1; i > 0; i--) { const j = r(i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
   const pick = (ids: number[], n: number) => { const a = ids.slice(), o: string[] = []; while (o.length < n && a.length) o.push(CARDS[a.splice(r(a.length), 1)[0]].key); return o; };
   const kos = keyOrderIds().filter((id) => !CARDS[id].derived);
-  return { chars, keyOrders: pick(kos, 2), fates: pick(fateIds(), 4) };
+  // 箱の中の童心はゲーム側の処理が定まらない(開発者 2026-12-14 10:17)ので CPU の編成に入れない
+  const fs = fateIds().filter((id) => CARDS[id].key !== "箱の中の童心");
+  return { chars, keyOrders: pick(kos, 2), fates: pick(fs, 4) };
 }
 
 /** ユーザーから受け取った強いデッキ(2026-12-14 04:16)。並びは前列から */

@@ -41,7 +41,7 @@ function newPlayer(): PlayerState {
     ap: 0, apMax: 3, hand: [], deck: [], returnPool: [],
     cardsPlayed: 0, skillsPlayed: 0, attacksPlayed: 0, apSpentThisTurn: 0,
     lastSkillDefId: 0, skillHistory: [], turnsTaken: 0,
-    enemyLastSkillDefId: 0, thousandFoldBonus: 0, boxChildBonus: 0, enemySkillsThisTurn: 0, enemyKeyOrdersThisTurn: 0, revealed: [], registered: [],
+    enemyLastSkillDefId: 0, thousandFoldBonus: 0, boxChildBonus: 0, enemySkillsThisTurn: 0, enemyKeyOrdersThisTurn: 0, revealed: [], registered: [], lastSkillOwner: -1,
   };
 }
 
@@ -519,7 +519,8 @@ export function hitRandom(ctx: Ctx, base: number, times: number, o: DmgOpts = {}
 export function hitAllEnemies(ctx: Ctx, base: number, o: DmgOpts = {}): DmgResult {
   const r = ZERO();
   for (const t of livingOf(ctx.g, enemySide(ctx.side))) {
-    mergeR(r, hit(ctx, t, base, { ...o, pierce: false }));
+    // ロータン 0(後ろへ50%)は全体の「攻撃」扱いでも当たった1体ごとに起きる(実機 2026-12-14 D1④)。普通の全体攻撃は貫通しない
+    mergeR(r, hit(ctx, t, base, { ...o, pierce: o.pierceMulPct !== undefined ? o.pierce : false }));
     if (ctx.g.winner !== -1) break;
   }
   return r;
@@ -952,6 +953,7 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   if (d.kind === "skill") {
     p.skillsPlayed++;
     p.lastSkillDefId = c.defId;
+    p.lastSkillOwner = self;
     p.skillHistory.push(packHist(g.turn, 0, c.defId));
   }
   // 幻影:他のカードを使うたびに次の消費-1

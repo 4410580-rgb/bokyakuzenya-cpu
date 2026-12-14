@@ -32,7 +32,7 @@ function def(id: S, m: StatusMeta) {
   T[id] = m;
 }
 
-def(S.Taunt, { kind: Kind.Buff, removable: true, expire: Expire.OwnTurnStart, max: 1 }); // 消える時はミューズ確認
+def(S.Taunt, { kind: Kind.Buff, removable: true, expire: Expire.OwnTurnStart, max: 1 }); // 持ち主の次のターン開始で消える(実機 2026-12-14)
 def(S.Charge, { kind: Kind.Buff, removable: true, expire: Expire.Never, max: 5 });
 def(S.Vulnerable, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnStart, max: 1, opposite: S.Sturdy });
 def(S.Sturdy, { kind: Kind.Buff, removable: true, expire: Expire.OwnTurnStart, max: 1, opposite: S.Vulnerable });
@@ -47,10 +47,10 @@ def(S.Barrier, { kind: Kind.Buff, removable: true, expire: Expire.Never, max: 3 
 def(S.Counter, { kind: Kind.Buff, removable: true, expire: Expire.OwnTurnStart, max: 0 });
 def(S.Paralyze, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 }); // ミューズ確認
 def(S.FullParalyze, { kind: Kind.Debuff, removable: false, expire: Expire.Never, max: 2 });
-def(S.Entangle, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 }); // ミューズ確認
+def(S.Entangle, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 }); // 持ち主のターン終了時(自分に付けたら付けたターンの終わり。実機 2026-12-14)
 def(S.Poison, { kind: Kind.Debuff, removable: true, expire: Expire.Never, max: 0 });
 def(S.Bleed, { kind: Kind.Debuff, removable: true, expire: Expire.Never, max: 0 }); // 持ち主のターン終了で発動して消える
-def(S.Coma, { kind: Kind.Debuff, removable: false, expire: Expire.OwnTurnEnd, max: 1 });
+def(S.Coma, { kind: Kind.Debuff, removable: false, expire: Expire.OwnTurnEnd, max: 1 }); // 持ち主のターン終了時(実機 2026-12-14:自分のターンに付けばその終わり、相手のターンなら次の自分のターンの終わり)
 def(S.ComaResist, { kind: Kind.Other, removable: false, expire: Expire.Never, max: 1 });
 def(S.Slow, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 3 });
 def(S.Grief, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 });

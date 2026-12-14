@@ -148,7 +148,9 @@ card({ key: "ジェンキン/3③", name: "鼠たちの王", kind: "skill", cost
 char({ key: "ジェンキン", name: "ジェンキン", attr: "凶星", hp: 87, skills: ["ジェンキン/3①", "ジェンキン/3②", "ジェンキン/3③"],
   burst: { target: "none", play(ctx) {
     // 他の覚醒体の手札(自分の手札のうちジェンキン以外のカード)を捨て、同数+3枚の鼠(仮決め・ミューズ確認)
-    const n = discardWhere(ctx, ctx.side, (c) => c.owner >= 0 && c.owner !== ctx.self);
+    // 捨てるのは他の味方のデッキの5枚に当たるカードだけ(運命の札・キーオーダー・派生・写したカードは捨てない。実機 2026-12-14 E1)
+    const g = ctx.g, atk = cardId("攻撃");
+    const n = discardWhere(ctx, ctx.side, (c) => c.owner >= 0 && c.owner !== ctx.self && (c.origDefId === atk || CHAR_LIST[g.charIds[c.owner]].skills.map(cardId).includes(c.origDefId)));
     for (let i = 0; i < n + 3; i++) gainCard(ctx.g, ctx.side, cardId(RATS[rand(ctx.g, 3)]), ctx.self);
     applyStatus(ctx.g, ctx.self, S.Strength, 1);
   } } });

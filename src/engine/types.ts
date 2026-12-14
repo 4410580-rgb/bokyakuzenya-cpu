@@ -126,6 +126,7 @@ export interface PlayerState {
   attacksPlayed: number;
   apSpentThisTurn: number;
   lastSkillDefId: number;
+  lastSkillOwner: number; // 最後にスキルを出した味方(灰霧の正体の持ち主)
   skillHistory: number[]; // (ターン<<18)|(回収済み印<<16)|defId
   enemyLastSkillDefId: number; // 相手が最後に出したスキル(星の擬態)
   thousandFoldBonus: number; // 千面重畳の +4 の累積
