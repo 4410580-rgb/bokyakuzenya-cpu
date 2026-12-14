@@ -2,6 +2,33 @@
 // 探索(ビーム・PUCT)は必ずこれを通すので、相手の手札や山札の順番・乱数を覗けない
 import { cloneGame, CARDS, keyOrderIds, fateIds, enemySide, CardFlag, makeCard, type GameState, type Side, type CardInst } from "../engine/index.ts";
 import { nextU32 } from "../engine/rng.ts";
+import { FATE_TIER, KEY_ORDER_TIER, TIER_WEIGHT, UNKNOWN_TIER_WEIGHT } from "./tiers.ts";
+
+// 見せていないキーオーダー・運命の札は、対人戦のティアで重み付けして選ぶ(Carbon B0:全種一様だと強い札の脅威が薄まる)
+let tierW: Float64Array | null = null;
+function tierWeight(id: number): number {
+  if (!tierW) {
+    tierW = new Float64Array(CARDS.length);
+    for (let i = 1; i < CARDS.length; i++) {
+      const d = CARDS[i];
+      const t = d.kind === "keyOrder" ? KEY_ORDER_TIER[d.key] : d.kind === "fate" ? FATE_TIER[d.key] : undefined;
+      tierW[i] = t ? TIER_WEIGHT[t] : UNKNOWN_TIER_WEIGHT;
+    }
+  }
+  return tierW[id];
+}
+/** list から重みに比例して1つ選んで取り除く */
+function pickWeighted(list: number[], s: { v: number }): number {
+  let tot = 0;
+  for (const id of list) tot += tierWeight(id);
+  s.v = nextU32(s.v);
+  let x = (s.v / 4294967296) * tot;
+  for (let i = 0; i < list.length; i++) {
+    x -= tierWeight(list[i]);
+    if (x < 0) return list.splice(i, 1)[0];
+  }
+  return list.pop()!;
+}
 
 export interface DeterminizeOpts {
   /** 相手のキーオーダー・運命の札が対戦前に分かっているか(既定 false:実戦と同じく分からない) */
@@ -20,7 +47,7 @@ function shuffle<T>(a: T[], s: { v: number }) {
  * viewer から見た決定化:
  * ・自分:手札はそのまま、山札は順番だけシャッフルする
  * ・相手:見えているカード(KnownToEnemy)は手札に固定。残りの手札と山札を合わせてシャッフルし、同じ枚数ずつ配り直す。
- *   openDeck でない時は、まだ見せていないキーオーダー・運命の札を「見せていない物」からランダムに入れ替える
+ *   openDeck でない時は、まだ見せていないキーオーダー・運命の札を「見せていない物」から対人戦のティアの重みで入れ替える
  * ・乱数のシードも替える
  */
 export function determinize(truth: GameState, viewer: Side, seed: number, opts: DeterminizeOpts = {}): GameState {
@@ -44,9 +71,7 @@ export function determinize(truth: GameState, viewer: Side, seed: number, opts: 
       if (seen.has(pool[i].origDefId)) continue;
       const list = d.kind === "keyOrder" ? freeKO : freeFate;
       if (!list.length) continue;
-      s.v = nextU32(s.v);
-      const id = list.splice(s.v % list.length, 1)[0];
-      pool[i] = makeCard(g, id, -1);
+      pool[i] = makeCard(g, pickWeighted(list, s), -1);
     }
   }
   shuffle(pool, s);
