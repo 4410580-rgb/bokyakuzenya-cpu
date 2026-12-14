@@ -82,3 +82,18 @@ test("腐朽の贈り物にも反撃が返る(お試し戦闘 17:00)", () => {
   assert.equal(gu(g, 6, U.Hp), 96);
   assert.equal(gu(g, NIM, U.Hp), 82); // 反撃8
 });
+
+test("毒の数はバリアがあっても無くても同じ(開発者 17:02)", () => {
+  const poisonOn = (barrier: boolean) => {
+    const g = newGame([POISON_DECK, POISON_DECK], 13, 0);
+    step(g, pack(AK.Mulligan, 0)); step(g, pack(AK.Mulligan, 0));
+    for (let u = 0; u < 8; u++) { su(g, u, U.Shield, 0); for (let s = 0; s < S.NUM; s++) ss(g, u, s as S, 0); su(g, u, U.MaxHp, 100); su(g, u, U.Hp, 100); }
+    if (barrier) ss(g, 4, S.Barrier, 1);
+    ss(g, NIM, S.SpecialEff, 2); // 海洋毒素 8×1.2 → 10
+    g.players[0].hand = [makeCard(g, cardId("ニムフィーア/2"), NIM)];
+    step(g, pack(AK.PlayCard, 0, 4));
+    return gs(g, 4, S.Poison);
+  };
+  assert.equal(poisonOn(false), 10);
+  assert.equal(poisonOn(true), 10);
+});
