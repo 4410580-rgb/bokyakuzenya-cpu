@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { CARDS, newGame, step, aKind, AK, type Side } from "../src/engine/index.ts";
 import { DENSE_DIMS, denseFeatures } from "../src/ai/features.ts";
+import { VALUE_WEIGHTS } from "../src/ai/weights.ts";
 
 const files: string[] = [];
 for (let i = 2; i < process.argv.length && !process.argv[i].startsWith("--"); i++) files.push(process.argv[i]);
@@ -62,6 +63,16 @@ const brier = (set: Row[]) => {
   for (const r of set) { const p = 1 / (1 + Math.exp(-logit(r))); b += (p - r.y) ** 2; }
   return b / set.length;
 };
+// 今の重み(src/ai/weights.ts)の検証の成績:比べる基準
+{
+  VALUE_WEIGHTS.dense.forEach((x: number, i: number) => { if (i < DENSE_DIMS) w[i] = x; });
+  const keyId = new Map(CARDS.map((c, i) => [c?.key, i]));
+  for (const [k, x] of Object.entries(VALUE_WEIGHTS.lastSkill as Record<string, number>)) { const i = keyId.get(k); if (i) w[DENSE_DIMS + i] = x; }
+  for (const [k, x] of Object.entries(VALUE_WEIGHTS.lastSkillOpp as Record<string, number>)) { const i = keyId.get(k); if (i) w[DENSE_DIMS + NC + i] = x; }
+  const b = loss(val);
+  console.log(`今の重み:検証 logloss ${b.L.toFixed(4)} Brier ${brier(val).toFixed(4)} 正解率 ${(100 * b.acc).toFixed(1)}%`);
+  w.fill(0);
+}
 let t = 0;
 const B = 256, b1 = 0.9, b2 = 0.999;
 const g = new Float64Array(DIM);

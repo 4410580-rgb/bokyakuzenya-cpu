@@ -1,6 +1,6 @@
 // Value 学習の特徴量(Neon C0 [Q3] step1・[Q4] 1)。side から見た「自分−相手」の密な特徴量と、ターンをまたぐ準備のスパースな特徴量。
 // 学習はターン終了直後の局面だけ(残りの行動力が中途半端な局面を混ぜない)
-import { gu, gs, alive, unitsOf, enemySide, CARDS, CHAR_LIST, U, S, DelayedKind, effCost, type GameState, type Side } from "../engine/index.ts";
+import { gu, gs, alive, unitsOf, enemySide, CARDS, CHAR_LIST, U, S, DelayedKind, effCost, histDef, histTurn, histUsed, type GameState, type Side } from "../engine/index.ts";
 import { tauntFeatures } from "./taunt.ts";
 import { FATE_TIER, TIER_WEIGHT, UNKNOWN_TIER_WEIGHT } from "./tiers.ts";
 
@@ -25,7 +25,8 @@ function holdFeat(g: GameState, side: Side, out: Float32Array) {
     const cost = effCost(g, side, c);
     if (d.kind === "fate") { fateTier += tierOf(c.defId); continue; }
     if (cost === 0) zero++;
-    if (d.kind === "keyOrder" && !d.derived) { ko++; if (d.key === "後の先") sen = 1; }
+    if (d.key === "後の先") sen = 1; // 後攻がもらう札(派生の印が付いている)
+    else if (d.kind === "keyOrder" && !d.derived) ko++;
     if ((d.kind === "attack" || d.asAttack) && cost <= 1) lowAtk++;
     if (typeof d.cost === "number" && d.cost >= 4) heavy++;
   }
@@ -36,10 +37,14 @@ function holdFeat(g: GameState, side: Side, out: Float32Array) {
     const f = gu(g, u, U.FateDefId);
     if (f) fateTier += tierOf(f);
     if (CHAR_LIST[g.charIds[u]]?.key === "環行・ラモンナ") {
-      // 狂気解放で拾うのは直近2件のスキル:その基礎コストの合計(履歴が汚れていると安い札を拾う)
+      // 狂気解放で拾うのはまだ拾っていない直近2件のスキル(今のターンより前):その基礎コストの合計(履歴が汚れていると安い札を拾う)
       const sh = p.skillHistory;
-      let pick = 0;
-      for (let i = Math.max(0, sh.length - 2); i < sh.length; i++) { const c = CARDS[sh[i]]?.cost; if (typeof c === "number") pick += c; }
+      let pick = 0, got = 0;
+      for (let i = sh.length - 1; i >= 0 && got < 2; i--) {
+        if (histTurn(sh[i]) >= g.turn || histUsed(sh[i]) & 1) continue;
+        const c = CARDS[histDef(sh[i])]?.cost; got++;
+        if (typeof c === "number") pick += c;
+      }
       ram = Math.max(ram, (Math.min(100, gu(g, u, U.Madness)) / 100) * (pick / 8));
     }
   }

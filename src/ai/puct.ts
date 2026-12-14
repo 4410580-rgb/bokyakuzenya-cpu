@@ -13,7 +13,7 @@ import { nextU32 } from "../engine/rng.ts";
 import { evaluate, DEFAULT_WEIGHTS, type EvalWeights } from "./eval.ts";
 import { determinize, type DeterminizeOpts } from "./belief.ts";
 import { chooseMulligan } from "./mulligan.ts";
-import { learnedWinProb, hasLearnedValue } from "./value.ts";
+import { learnedWinProb, hasLearnedValue, useValueSet } from "./value.ts";
 
 export interface SearchBudget {
   timeMs?: number;
@@ -45,6 +45,8 @@ export interface SearchBudget {
   /** マリガン:何ターン目の終わりまで見るか(既定 1。2 は Neon C0 の M1 案) */
   mulliganTurns?: 1 | 2;
   weights?: EvalWeights;
+  /** 学習済みの Value の重み:cur(weights.ts)| prev(1つ前。新旧の比較用)。既定 cur */
+  valueSet?: "cur" | "prev";
   /** 自己対戦用:ルートの事前確率に混ぜるノイズの割合 ε(Dirichlet α=1。既定 0。Carbon B0:0.25) */
   rootNoise?: number;
   seed?: number;
@@ -268,6 +270,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
   const sel: SelOpts = { cPuct: budget.cPuct ?? 1.4, fpuR: budget.fpuReduction === undefined ? null : budget.fpuReduction, pwBase: budget.pwBase ?? 6, pwMul: budget.pwMul ?? 2 };
   // 既定は blend(SPRT でヒューリスティック評価に W29 L10・LLR 3.06 で採用。2026-12-14 08:5x)
   blendValue = (budget.valueModel ?? "blend") === "blend" && hasLearnedValue;
+  useValueSet(budget.valueSet ?? "cur");
   const soft = (budget.rolloutMode ?? "softmax") === "softmax";
   const pr = budget.prior ?? "v1";
   treeMode = pr === "v1" ? 0 : 1;

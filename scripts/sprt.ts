@@ -10,7 +10,7 @@ import { newGame, step, type GameState, type Action, type Team, type Side } from
 import { beamMove } from "../src/ai/beam.ts";
 import { createPuctBot, puctMove, type PuctBotOpts } from "../src/ai/puct.ts";
 import { puctMove as puctMoveV1 } from "../src/ai/puct_v1.ts";
-import { randomTeam } from "../src/verify/teams.ts";
+import { randomTeam, POISON_DECK, META_DECKS } from "../src/verify/teams.ts";
 
 const [aSpec, bSpec] = process.argv.slice(2);
 const opt = (k: string, d: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -19,6 +19,9 @@ const [pk, pn] = opt("--part", "0/1").split("/").map(Number);
 const maxPairs = Number(opt("--max", "150")), start = Number(opt("--start", "0"));
 // --fixed:途中で打ち切らずに決めた数だけ回す(GitHub の機械で台を分けて回す時。判定は scripts/sprt-judge.ts でまとめて)
 const fixed = process.argv.includes("--fixed");
+// --pool meta:編成を環境デッキ9つ+毒デッキから順に(ミラー)。既定 random(ランダム編成のミラー)
+const pool = opt("--pool", "random");
+const META = [POISON_DECK, ...Object.values(META_DECKS)];
 
 type Bot = (g: GameState) => Action;
 function bot(spec: string): Bot {
@@ -35,7 +38,7 @@ function bot(spec: string): Bot {
     rolloutMode: (o.rollout as "greedy" | "softmax") ?? undefined,
     cPuct: o.c ? Number(o.c) : undefined, valueScale: o.scale ? Number(o.scale) : undefined,
     horizon: (o.h as "v1" | "v2" | "v3") ?? undefined, prior: (o.prior as "v1" | "hold" | "tree_hold") ?? undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined,
-    valueModel: (o.value as "hand" | "blend") ?? undefined,
+    valueModel: (o.value as "hand" | "blend") ?? undefined, valueSet: (o.vset as "cur" | "prev") ?? undefined,
   };
   if (o.reuse === "0") return (g) => puctMove(g, opts);
   return createPuctBot(opts);
@@ -69,7 +72,7 @@ for (let p = start; p < start + maxPairs; p++) {
   const j = judge(all);
   if (j.verdict && !fixed) { console.log(`判定済み:${j.verdict} W=${j.W} L=${j.L} 1-1=${j.D} LLR=${j.llr.toFixed(2)}`); break; }
   const done = all.get(p) ?? [];
-  const team: Team = randomTeam(60000 + p);
+  const team: Team = pool === "meta" ? META[p % META.length] : randomTeam(60000 + p);
   for (const gi of [0, 1]) {
     if (done[gi] !== undefined) continue;
     const aSide = gi as Side;
