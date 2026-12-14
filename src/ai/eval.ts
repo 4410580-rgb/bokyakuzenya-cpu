@@ -18,11 +18,11 @@ export interface EvalWeights {
   delayedHeal: number;
   delayedMadness: number;
   burstThreat: number;
-  tauntHold: number; // 手札の挑発のカード1枚あたり(取っておく値打ち)
+  tauntHold: number; // 手札の挑発のカード1枚あたり(取っておく価値)
   tauntActiveBig: number; // 付いている挑発×単体の狂気解放が撃てる敵
   tauntActiveSmall: number; // 付いている挑発×単体のスキル
-  koHold: number; // 手札のキーオーダー1枚の取っておく値打ち(持ち主がいないので妨害を受けず、相手の動きに合わせて使える。開発者 17:28)
-  senHold: number; // 手札の後の先の取っておく値打ち(毒の蔓延などの後に余った行動力を埋める。開発者 17:28)
+  koHold: number; // 手札のキーオーダー1枚の取っておく価値(持ち主がいないので妨害を受けず、相手の動きに合わせて使える。開発者 17:28)
+  senHold: number; // 手札の後の先の取っておく価値(毒の蔓延などの後に余った行動力を埋める。開発者 17:28)
   win: number;
 }
 

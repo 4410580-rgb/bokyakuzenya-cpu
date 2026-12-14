@@ -39,7 +39,7 @@ export function tauntThreat(g: GameState, side: Side): [number, number] {
   return [big, small];
 }
 
-/** [手札の挑発のカードの数(2まで), 付いている挑発×挑発役の固さ×big, 同×small]。取っておく値打ちと、今付けておく値打ちを別の重みで比べる */
+/** [手札の挑発のカードの数(2まで), 付いている挑発×挑発役の固さ×big, 同×small]。取っておく価値と、今付けておく価値を別の重みで比べる */
 export function tauntFeatures(g: GameState, side: Side): [number, number, number] {
   const [big, small] = tauntThreat(g, side);
   const ids = tauntCardIds();
