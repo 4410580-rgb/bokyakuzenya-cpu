@@ -22,7 +22,7 @@ export interface DamageFactors {
   base: number; // カードの数字(+カード固有の加算:連鎖する剣技の+9など)
   strength: number; // 力:基礎に足してから倍率を掛ける(実機 2026-12-14 キャティグラ戦:(10+1)×1.1 → 13)
   effPts: number; // 特効(+一時的な特効)の点数。点数どうしは足し算(1点10%)
-  upPct: number; // 運命の札・カード・成長の%(落日5%+成長5%=+10% の観察どおり、この中は足し算)
+  upPct: number; // 運命の札・カード・成長の%(この中は足し算。特効とは別の倍率で掛ける:実機 2026-12-14 A1②)
   downEffPts: number; // 特効減少の点数
   empower: boolean;
   weaken: boolean;
@@ -31,16 +31,17 @@ export interface DamageFactors {
   sturdy: boolean;
   weakPoint: boolean;
   confusionPct: number; // 認知錯乱の減少%(15〜35)
-  extraMulPct: number; // カード固有の乗算(ロータンの貫通50%・私的な休息の2倍など)。既定100
+  extraMulPct: number; // カード固有の乗算(攻撃側の段)。既定100
+  postMulPct?: number; // 受ける側の段の固有の乗算(私的な休息の2倍・ロータンの後ろへ50%など)。既定100
+  preScaled?: boolean; // 攻撃側の段は呼び出し側で掛け済み(キャラの均等ダメージ)。base をそのまま攻撃側の値として使う
 }
 
 /**
- * ダメージ計算(実機 2026-12-14 A1:補正は種類ごとに全部掛け算。力は基礎に足してから全部の倍率が乗る〈キャティグラ戦:特効1・力1で「攻撃」13〉。切り上げは最後に1回〈仮:2回でも観察は全部合う〉)。
- * (基礎+力) ×特効 ×(運命の札・カード・成長の%) ×特効減少 ×強化 ×倦怠 ×蓄力 ×認知錯乱 ×固有 ×軟化 ×堅固 ×弱点 → 切り上げ
+ * 攻撃側の段(=カードの表示):(基礎+力) ×特効 ×(運命の札・カード・成長の%) ×特効減少 ×強化 ×倦怠 ×蓄力 ×認知錯乱 ×固有 → 切り上げ
  */
-export function calcDamage(f: DamageFactors): number {
-  let x = f.base + f.strength;
+export function attackSide(f: Omit<DamageFactors, "vulnerable" | "sturdy" | "weakPoint" | "postMulPct" | "preScaled">): number {
   if (f.base <= 0) return 0;
+  let x = f.base + f.strength;
   if (f.effPts) x = (x * (100 + 10 * f.effPts)) / 100;
   if (f.upPct) x = (x * (100 + f.upPct)) / 100;
   if (f.downEffPts > 0) x = (x * Math.max(0, 100 - 10 * f.downEffPts)) / 100;
@@ -49,6 +50,19 @@ export function calcDamage(f: DamageFactors): number {
   if (f.chargePts > 0) x = (x * (100 + 50 * f.chargePts)) / 100;
   if (f.confusionPct > 0) x = (x * (100 - f.confusionPct)) / 100;
   if (f.extraMulPct !== 100) x = (x * f.extraMulPct) / 100;
+  return ceilSafe(x);
+}
+
+/**
+ * ダメージ計算(実機 2026-12-14 A1:補正は種類ごとに全部掛け算。力は基礎に足してから全部の倍率が乗る)。
+ * 切り上げは2回(実機 2026-12-14 v2 A1⑤:基礎5・強化・軟化で表示7・ダメージ9):
+ * 攻撃側の段(attackSide)で1回 → ×固有の後段(私的な休息の2倍など。A1⑥)×軟化 ×堅固 ×弱点 → もう1回
+ */
+export function calcDamage(f: DamageFactors): number {
+  if (f.base <= 0) return 0;
+  let x = f.preScaled ? f.base : attackSide(f);
+  const post = f.postMulPct ?? 100;
+  if (post !== 100) x = (x * post) / 100;
   if (f.vulnerable) x = (x * 125) / 100;
   if (f.sturdy) x = (x * 50) / 100;
   if (f.weakPoint) x = (x * 150) / 100;

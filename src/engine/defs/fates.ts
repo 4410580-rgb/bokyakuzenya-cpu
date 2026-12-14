@@ -12,8 +12,9 @@ const ASB = SourceKind.Attack | SourceKind.Skill | SourceKind.Burst;
 card({ key: "落日", name: "落日", kind: "fate", cost: 3, target: "allyAny", play() {},
   fate: {
     powerPct: (_g, _u, src) => (src & ASB ? 5 : 0), // ダメージ・治癒・シールドすべて
-    onEquip: (ctx, u) => applyStatus(ctx.g, u, S.Growth, 5),
-    onTurnStart: (ctx, u) => applyStatus(ctx.g, u, S.Growth, 5),
+    // 成長はターン数で決まる(装備した時から5%。付け直しても写しても、その時のターン数で同じ値。実機 2026-12-14 v2 A1②・F3)
+    onEquip: (ctx, u) => ss(ctx.g, u, S.Growth, 5 * Math.max(1, ctx.g.players[sideOf(u)].turnsTaken)),
+    onTurnStart: (ctx, u) => ss(ctx.g, u, S.Growth, 5 * Math.max(1, ctx.g.players[sideOf(u)].turnsTaken)),
   } });
 
 card({ key: "安息の口づけ", name: "安息の口づけ", kind: "fate", cost: 5, target: "allyAny", play() {},

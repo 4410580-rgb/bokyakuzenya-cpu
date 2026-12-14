@@ -86,8 +86,7 @@ export function newGame(teams: [Team, Team], seed: number, firstSide?: Side): Ga
     });
     const p = g.players[side];
     for (let slot = 0; slot < 4; slot++) p.deck.push(...baseCardsOf(g, side * 4 + slot));
-    for (const k of t.keyOrders) p.deck.push(makeCard(g, cardId(k), -1));
-    for (const k of t.fates) p.deck.push(makeCard(g, cardId(k), -1));
+    for (const k of [...t.keyOrders, ...t.fates]) { const c = makeCard(g, cardId(k), -1); c.flags |= CardFlag.Registered; p.deck.push(c); }
     p.registered = [...t.keyOrders, ...t.fates].map(cardId);
     shuffle(g, p.deck);
     draw(g, side, 5);
@@ -343,6 +342,7 @@ export interface DmgOpts {
   pierceMulPct?: number; // 貫通先への倍率(既定100)
   flat?: number;
   mulPct?: number;
+  preScaled?: boolean; // 攻撃側の倍率は掛け済み(キャラの均等ダメージ。splitDamage)
 }
 
 export interface DmgResult {
@@ -388,7 +388,10 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
       vulnerable: gs(g, t, S.Vulnerable) > 0,
       sturdy: gs(g, t, S.Sturdy) > 0,
       weakPoint: gs(g, t, S.WeakPoint) > 0,
-      extraMulPct: (o.mulPct ?? 100) * mulPct / 100 * (s >= 0 && gs(g, s, S.PrivateRestNext2x) > 0 ? 2 : 1),
+      extraMulPct: o.mulPct ?? 100,
+      // 私的な休息の2倍・貫通先への倍率は攻撃側の切り上げの後(受ける側の段)。2倍はその1回で最初に当たる1体だけ(実機 2026-12-14 v2 A1⑥)
+      postMulPct: mulPct * (s >= 0 && gs(g, s, S.PrivateRestNext2x) > 0 ? 2 : 1),
+      preScaled: o.preScaled,
     });
   }
   r.final += final;
@@ -527,6 +530,37 @@ export function hitAllEnemies(ctx: Ctx, base: number, o: DmgOpts = {}): DmgResul
   return r;
 }
 
+/**
+ * 合計 total を生きている敵に均等に分ける(キャティグラ・リッツの狂気解放、すべてが彼女)。
+ * 実機 2026-12-14 v2 A4②:合計に攻撃側の倍率を掛けてから敵の数で割り、1体ずつ切り上げ(仮)。キーオーダーは使い手がいない(-1)ので特効などは乗らない
+ */
+export function splitDamage(ctx: Ctx, total: number, o: DmgOpts = {}): DmgResult {
+  const g = ctx.g;
+  const r = ZERO();
+  const es = livingOf(g, enemySide(ctx.side));
+  if (!es.length || total <= 0) return r;
+  const s = ctx.self;
+  const isAtk = (ctx.src & SourceKind.Attack) !== 0;
+  const atk = s < 0 ? total : F.attackSide({
+    base: total + (o.flat ?? 0),
+    strength: gs(g, s, S.Strength),
+    effPts: effPtsOf(g, s),
+    upPct: upPctOf(ctx, s),
+    downEffPts: gs(g, s, S.SpecialEffDown),
+    empower: gs(g, s, S.Empower) > 0,
+    weaken: gs(g, s, S.Weaken) > 0,
+    chargePts: isAtk ? gs(g, s, S.Charge) : 0,
+    confusionPct: gs(g, s, S.Confusion) > 0 ? 15 + rand(g, 21) : 0,
+    extraMulPct: o.mulPct ?? 100,
+  });
+  const each = Math.ceil(atk / es.length - 1e-7);
+  for (const t of es) {
+    mergeR(r, hit(ctx, t, each, { ...o, flat: 0, mulPct: 100, preScaled: true }));
+    if (g.winner !== -1) break;
+  }
+  return r;
+}
+
 function mergeR(a: DmgResult, b: DmgResult) {
   a.dealt += b.dealt; a.final += b.final; a.hpLost += b.hpLost; a.kills += b.kills; a.overkill += b.overkill;
 }
@@ -640,8 +674,12 @@ function kill(ctx: Ctx, u: number) {
   const p = g.players[side];
   p.deck = p.deck.filter((c) => c.owner !== u);
   const vision = cardId("幻視");
+  // 模擬演繹は「ラモンナの模擬演繹」で元の味方のカードの2枚目の扱い。元の味方が死ぬか、ラモンナが相手のターンに死ぬと幻視。
+  // 自分のターンにラモンナが(毒・出血で)死んだ時だけ残る(実機 2026-12-14 v2 N4)
+  const isRamonna = CHAR_LIST[g.charIds[u]].skills.includes("模擬演繹");
   for (let i = 0; i < p.hand.length; i++) {
-    if (p.hand[i].owner === u) p.hand[i] = makeCard(g, vision, -1);
+    const h = p.hand[i];
+    if (h.owner === u || (isRamonna && g.active !== side && CARDS[h.origDefId].key === "模擬演繹")) p.hand[i] = makeCard(g, vision, -1);
   }
   g.delayed = g.delayed.filter((d) => d.targetUnit !== u || d.effectId === DELAY_REVIVE_ID);
   if (fateId) CARDS[fateId].fate?.onDeath?.(ctx, u);
@@ -670,7 +708,7 @@ export function revive(ctx: Ctx, u: number, hp: number): boolean {
 export function checkWin(g: GameState) {
   if (g.winner !== -1) return;
   const a = livingOf(g, 0).length, b = livingOf(g, 1).length;
-  if (a === 0 && b === 0) g.winner = 2;
+  if (a === 0 && b === 0) g.winner = g.active; // 相打ちは手番の側の勝ち(実機 2026-12-14 v2 D2②:自傷の相打ちは使った側)
   else if (a === 0) g.winner = 1;
   else if (b === 0) g.winner = 0;
 }
@@ -748,7 +786,9 @@ export function discardWhere(ctx: Ctx, side: Side, pred: (c: CardInst) => boolea
   for (const c of gone) {
     const d = CARDS[c.defId];
     // 次の山札に戻るのは、デッキに登録したキーオーダー・運命の札だけ(手に入れた物は戻らない。開発者 2026-12-14)
-    if ((CARDS[c.origDefId].kind === "keyOrder" || CARDS[c.origDefId].kind === "fate") && !d.derived && p.registered.includes(c.origDefId)) {
+    // 春の詩集は使った後(相手と行き来している間)に捨てられたら消える(実機 2026-12-14 v2 N2)
+    const usedPoem = CARDS[c.origDefId].key === "春の詩集" && c.usedChoices !== 0;
+    if ((CARDS[c.origDefId].kind === "keyOrder" || CARDS[c.origDefId].kind === "fate") && !d.derived && c.flags & CardFlag.Registered && p.registered.includes(c.origDefId) && !usedPoem) {
       if (c.defId !== c.origDefId) { c.defId = c.origDefId; c.costMod = 0; c.owner = -1; } // 変化したキーオーダー(灰霧の正体など)は元に戻す
       p.returnPool.push(c);
     }
@@ -780,10 +820,11 @@ export const DELAY_REVIVE_ID = registerDelayed((ctx, d) => {
   if (revive(ctx, d.targetUnit, F.calcHealOrShield(d.value, 0, 0, 0, false, gs(ctx.g, d.targetUnit, S.DeathMatch)))) addShield({ ...ctx, self: -1 }, d.targetUnit, 20);
 });
 
-function fireDelayed(g: GameState, side: Side, timing: 0 | 1 | 2) {
+function fireDelayed(g: GameState, side: Side, timing: 0 | 1 | 2, only?: (d: DelayedEffect) => boolean) {
   const fire: DelayedEffect[] = [];
   g.delayed = g.delayed.filter((d) => {
     if (d.side !== side || d.timing !== timing) return true;
+    if (only && !only(d)) return true;
     if (--d.turnsLeft > 0) return true;
     fire.push(d);
     return false;
@@ -977,9 +1018,9 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
 }
 
 /** 運命の札の defId を直接装備させる(一発の銃声など。死亡した覚醒体には付かない) */
-export function equipFateById(ctx: Ctx, defId: number, u: number) {
+export function equipFateById(ctx: Ctx, defId: number, u: number, gunshot = false) {
   if (!alive(ctx.g, u)) return;
-  equipFate({ ...ctx, side: sideOf(u) }, makeCard(ctx.g, defId, -1), u, 0);
+  equipFate({ ...ctx, side: sideOf(u) }, makeCard(ctx.g, defId, -1), u, 0, gunshot);
 }
 /** そのスキルを持っている生きている味方(見つからなければ -1) */
 export function ownerOfSkill(g: GameState, side: Side, defId: number): number {
@@ -988,7 +1029,7 @@ export function ownerOfSkill(g: GameState, side: Side, defId: number): number {
   return -1;
 }
 
-function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number) {
+function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number, gunshot = false) {
   const g = ctx.g;
   if (!alive(g, u)) {
     // 死亡した覚醒体に装備:札は破壊、幻視1枚、行動力を返す
@@ -1004,10 +1045,11 @@ function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number) {
   // 札を変えると失う状態
   ss(g, u, S.Countdown, 0);
   ss(g, u, S.BlissfulSleep, 0);
-  // 付け替えで外れた札は壊れず、持ち主側の次の山札に戻る(実機 2026-12-14 F3:一発の銃声・自分の付け替えとも)
+  // 外れた札は基本は消える。デッキに登録した札が一発の銃声で飛ばされた時だけ、持ち主側の次の山札に戻る(実機 2026-12-14 v2 N3)
   const old = gu(g, u, U.FateDefId);
-  if (old) g.players[sideOf(u)].returnPool.push(makeCard(g, old, -1));
+  if (old && gunshot && gu(g, u, U.FateRegistered)) { const r = makeCard(g, old, -1); r.flags |= CardFlag.Registered; g.players[sideOf(u)].returnPool.push(r); }
   su(g, u, U.FateDefId, c.defId);
+  su(g, u, U.FateRegistered, c.flags & CardFlag.Registered && CARDS[c.defId] === CARDS[c.origDefId] ? 1 : 0);
   su(g, u, U.FateCounter, 0);
   su(g, u, U.FateTurnUsed, 0);
   CARDS[c.defId].fate?.onEquip?.({ ...ctx, self: u }, u);
@@ -1097,6 +1139,9 @@ function startTurn(g: GameState) {
     if (g.winner !== -1) return;
   }
   // 実機 2026-12-14 C1:5枚ドロー → 遅延(遅延治癒など)→ 運命の札のターン開始時の効果(女王の戒律の重傷など)→ 遅延のデバフ解除(レーア 2①)
+  // 活性の復活は5枚ドローより先(その5枚で復活したキャラのカードを引ける)。死闘の付与と同時で、そのターンの死闘が効く(実機 2026-12-14 C1・v2 C1⑤)
+  fireDelayed(g, side, 0, (d) => d.effectId === DELAY_REVIVE_ID);
+  if (g.winner !== -1) return;
   if (p.turnsTaken > 1) draw(g, side, 5);
   fireDelayed(g, side, 0);
   if (g.winner !== -1) return;

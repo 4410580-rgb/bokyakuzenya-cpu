@@ -110,7 +110,8 @@ fate("縛られた歌", 1, "「攻撃」で当てた1体ごとに行動力1", { 
 fate("職責", 4, "狂気解放後、他の味方に狂気25。あふれた分の半分は自分に", {
   afterBurst: (ctx, u) => {
     let over = 0;
-    for (const v of allies(ctx.g, u)) if (v !== u) over += 25 - gainMadness(ctx.g, v, 25);
+    // 虚無の味方に配った分は余りにならず消える。余りは狂気100であふれた分だけ(実機 2026-12-14 v2 F3④)
+    for (const v of allies(ctx.g, u)) if (v !== u && gs(ctx.g, v, S.Void) === 0) over += 25 - gainMadness(ctx.g, v, 25);
     if (over > 0) gainMadness(ctx.g, u, Math.ceil(over / 2)); // あふれた合計の半分を切り上げ(実機 2026-12-14 09:13)
   } });
 fate("精神集中", 4, "ターン終了時、手札の消費が最も高いカード1枚の消費-2。準備1", {
@@ -156,7 +157,7 @@ fate("雪山が溶けるまで", 2, "スキルのダメージ+25%。狂気解放
 fate("理性の灯火", 2, "味方全員の「攻撃」+25%", { teamPowerPct: (_g, _o, _a, src, asp) => pct(src, asp, ATK, Aspect.Damage, 25) });
 fate("暴食", 3, "「攻撃」+25%。攻撃を受けるたび蓄力1", {
   powerPct: (_g, _u, src, asp) => pct(src, asp, ATK, Aspect.Damage, 25),
-  onDamaged: (ctx, u, _a, _d, isAtk) => { if (isAtk) applyStatus(ctx.g, u, S.Charge, 1); } });
+  onDamaged: (ctx, u) => { applyStatus(ctx.g, u, S.Charge, 1); } }); // アクティブダメージなら「攻撃」以外でも反応(実機 2026-12-14 v2 B2)
 fate("狂乱", 2, "「攻撃」で狂気15", { onAttackAfter: (ctx, u) => { gainMadness(ctx.g, u, 15); } });
 fate("寵愛", 1, "「攻撃」+50%、対象を選べる", { attackTargetSpec: "enemy", powerPct: (_g, _u, src, asp) => pct(src, asp, ATK, Aspect.Damage, 50) });
 fate("湧出", 2, "狂気解放後、2枚引く", { afterBurst: (ctx, u) => { draw(ctx.g, sideOf(u), 2); } });
@@ -226,7 +227,7 @@ fate("幸運の時", 1, "狂気解放後、スキルを1枚引き、そのコピ
   } });
 const rinne = (ctx: Ctx, u: number) => { if (gs(ctx.g, u, S.Barrier) === 0) applyStatus(ctx.g, u, S.Barrier, 1); else applyStatus(ctx.g, u, S.Empower, 1); };
 fate("隠世の輪廻", 2, "装備時とターン開始時、バリアがなければバリア1、あれば強化", { onEquip: rinne, onTurnStart: rinne });
-fate("虚無に堕ちた人形", 4, "毎ターン初めて攻撃を受けた時、攻撃者に虚無", { onDamaged: (ctx, u, atk, _d, isAtk) => { if (isAtk && alive(ctx.g, atk) && once(ctx.g, u)) applyStatus(ctx.g, atk, S.Void, 1); } });
+fate("虚無に堕ちた人形", 4, "毎ターン初めて攻撃を受けた時、攻撃者に虚無", { onDamaged: (ctx, u, atk) => { if (alive(ctx.g, atk) && once(ctx.g, u)) applyStatus(ctx.g, atk, S.Void, 1); } });
 fate("疼痛の鰭", 1, "「攻撃」は重傷を与え+100%、自身はダメージの半分のライフを失う", {
   powerPct: (_g, _u, src, asp) => pct(src, asp, ATK, Aspect.Damage, 100),
   onAttackAfter: (ctx, u, t, dealt) => { const x = atkTarget(ctx, u, t); if (x >= 0) applyStatus(ctx.g, x, S.Grief, 1); loseLife(uc(ctx, u), u, Math.floor(dealt / 2)); } });

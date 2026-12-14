@@ -5,7 +5,7 @@ import {
   hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, gs, gu, ss, alive, livingOf,
   heal, healFlat, loseLife, DK, extremeOf, cleanse, behind, rand, randomLiving, tauntedOf, deadCount, discardWhere,
   addDelayed, registerDelayed, makeCard, addToDeckRandom, isAttackCard,
-} from "../core.ts";
+splitDamage, } from "../core.ts";
 import { atkOpts } from "./common.ts";
 
 const lost = (ctx: Ctx, u = ctx.self) => gu(ctx.g, u, U.MaxHp) - gu(ctx.g, u, U.Hp);
@@ -13,13 +13,6 @@ const enemies = (ctx: Ctx) => livingOf(ctx.g, enemySide(ctx.side));
 const allies = (ctx: Ctx) => livingOf(ctx.g, ctx.side);
 /** 奇襲:このターン最初に使うカードか */
 const ambush = (ctx: Ctx) => ctx.g.players[ctx.side].cardsPlayed === 0;
-/** 合計 total を生きている敵に均等に分ける(端数は切り捨て。仮決め) */
-function splitAll(ctx: Ctx, total: number) {
-  const es = enemies(ctx);
-  if (!es.length) return;
-  const each = Math.ceil(total / es.length); // 1体ずつ切り上げ(実機 2026-12-14 A4:42÷4 → 11)
-  for (const t of es) hit(ctx, t, each);
-}
 
 const DELAY_EMPOWER = registerDelayed((ctx, d) => { applyStatus(ctx.g, d.targetUnit, S.Empower, 1); });
 const DELAY_MADNESS = registerDelayed((ctx, d) => { gainMadness(ctx.g, d.targetUnit, d.value); });
@@ -72,7 +65,7 @@ card({ key: "キャティグラ/X", name: "告死の魔弾", kind: "skill", cost
 card({ key: "キャティグラ/2②", name: "爆炎", kind: "skill", cost: 2, target: "none", text: "狂気30、特効+1",
   play(ctx) { gainMadness(ctx.g, ctx.self, 30); applyStatus(ctx.g, ctx.self, S.SpecialEff, 1); } });
 char({ key: "キャティグラ", name: "キャティグラ", attr: "闘争", hp: 104, skills: ["キャティグラ/2①", "キャティグラ/X", "キャティグラ/2②"],
-  burst: { target: "none", text: "合計52ダメージを敵全員に均等に", play(ctx) { splitAll(ctx, 52); } } });
+  burst: { target: "none", text: "合計52ダメージを敵全員に均等に", play(ctx) { splitDamage(ctx, 52); } } });
 
 // ---- ムシェット ----
 card({ key: "ムシェット/3", name: "破霧の強襲", kind: "skill", asAttack: true, cost: 3, target: "none", text: "ランダムに3回2ダメージ。このターンの「攻撃」1枚ごとに+2。「攻撃」扱い",

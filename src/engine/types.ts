@@ -18,6 +18,7 @@ export const enum U {
   FateDefId, // 0 = 未装備
   FateCounter,
   FateTurnUsed,
+  FateRegistered, // 装備中の札がデッキに登録した札か(一発の銃声で飛ばされた時だけ次の山札に戻る)
   STRIDE,
 }
 
@@ -80,6 +81,7 @@ export const enum CardFlag {
   VoidCard = 1 << 1, // 虚無が付いたカード
   Retain = 1 << 2, // 保有
   KnownToEnemy = 1 << 3, // 相手に見えているカード(効果で手札に入った・手札に戻った)。山札から引いたカードには付かない
+  Registered = 1 << 4, // デッキに登録したキーオーダー・運命の札(戦闘開始時の山札の物と、一発の銃声で飛ばされて戻った物)
 }
 
 export interface CardInst {

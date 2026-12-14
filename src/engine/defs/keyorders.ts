@@ -5,7 +5,7 @@ import {
   hit, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive, livingOf, heal, addShield, DK, gainCard,
   cleanse, behind, rand, discardWhere, addDelayed, registerDelayed, revive, applyMystery, makeCard, addToDeckRandom,
   equipFateById, ownerOfSkill, effCost, unitsOf, pushHand, killUnit,
-} from "../core.ts";
+splitDamage, } from "../core.ts";
 
 const enemies = (ctx: Ctx) => livingOf(ctx.g, enemySide(ctx.side));
 const allies = (ctx: Ctx) => livingOf(ctx.g, ctx.side);
@@ -15,12 +15,6 @@ function randomKOs(ctx: Ctx, n: number, except: string): number[] {
   const out: number[] = [];
   while (out.length < n && pool.length) out.push(pool.splice(rand(ctx.g, pool.length), 1)[0]);
   return out;
-}
-function splitAll(ctx: Ctx, total: number) {
-  const es = enemies(ctx);
-  if (!es.length) return;
-  const each = Math.ceil(total / es.length); // 1体ずつ切り上げ(実機 2026-12-14 A4:42÷4 → 11)
-  for (const t of es) hit(ctx, t, each);
 }
 const KO = (key: string, text: string, target: Parameters<typeof card>[0]["target"], play: Parameters<typeof card>[0]["play"], extra: Partial<Parameters<typeof card>[0]> = {}) =>
   card({ key, name: key, kind: "keyOrder", cost: 0, target, text, play, ...extra });
@@ -110,7 +104,7 @@ KO("薔薇の勝利", "味方1体にバリア2、力+1", "ally", (ctx, a) => { a
 KO("神の御業", "遅延:味方1体に強化と堅固、蓄力3", "ally", (ctx, a) => {
   addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Other, sourceUnit: -1, targetUnit: a.target, effectId: DELAY_GODWORK, value: 0 });
 });
-KO("すべてが彼女", "合計42ダメージを敵全員に均等に", "none", (ctx) => { splitAll(ctx, 42); });
+KO("すべてが彼女", "合計42ダメージを敵全員に均等に", "none", (ctx) => { splitDamage(ctx, 42); });
 KO("海の祭", "敵1体に虚無", "enemy", (ctx, a) => { applyStatus(ctx.g, a.target, S.Void, 1); });
 // 実機 2026-12-14:3つの献詩は1度選んだら2度と選べない → 3回まで。3回目(最後の献詩)は2回発動。使うと相手の手札へ移り、選んだ物と回数は引き継ぐ
 KO("春の詩集", "献詩:敵全員にデバフの不思議な効果/味方全員にバフの不思議な効果/1枚引き行動力1。同じ献詩は1度だけ、3回目(最後)は2回発動", "none", (ctx, a) => {
@@ -132,7 +126,7 @@ KO("扉の彼方の真実", "味方1体が、敵の手札の行動力消費が�
 KO("銀嶺の覚悟", "任意の対象に挑発とバリア3", "any", (ctx, a) => { applyStatus(ctx.g, a.target, S.Taunt, 1); applyStatus(ctx.g, a.target, S.Barrier, 3); });
 KO("一発の銃声", "任意の対象にランダムな運命の札を装備させる。使い切っていなければ相手の山札へ。3回使用可能", "any", (ctx, a) => {
   const fs = fateIds().filter((id) => !CARDS[id].unplayable);
-  equipFateById(ctx, fs[rand(ctx.g, fs.length)], a.target);
+  equipFateById(ctx, fs[rand(ctx.g, fs.length)], a.target, true);
   const left = (ctx.card && ctx.card.usesLeft > 0 ? ctx.card.usesLeft : 3) - 1;
   if (left > 0) { const c = makeCard(ctx.g, cardId("一発の銃声"), -1); c.usesLeft = left; addToDeckRandom(ctx.g, enemySide(ctx.side), c); }
 });

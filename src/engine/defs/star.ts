@@ -4,16 +4,10 @@ import { card, char, cardId } from "../registry.ts";
 import {
   hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, gs, livingOf, addShield, DK,
   gainCard, extremeOf, behind, tickDamage, deadCount,
-} from "../core.ts";
+splitDamage, } from "../core.ts";
 
 const enemies = (ctx: Ctx) => livingOf(ctx.g, enemySide(ctx.side));
 const allies = (ctx: Ctx) => livingOf(ctx.g, ctx.side);
-function splitAll(ctx: Ctx, total: number) {
-  const es = enemies(ctx);
-  if (!es.length) return;
-  const each = Math.ceil(total / es.length); // 1体ずつ切り上げ(実機 2026-12-14 A4:42÷4 → 11)
-  for (const t of es) hit(ctx, t, each);
-}
 
 // ---- ニムフィーア ----
 card({ key: "ニムフィーア/3", name: "ニムフィーア3", kind: "skill", cost: 3, target: "none", text: "敵全員の毒を発動する",
@@ -79,6 +73,6 @@ card({ key: "リッツ/0", name: "リッツ0", kind: "skill", cost: 0, target: "
   play(ctx) { applyStatus(ctx.g, ctx.self, S.Empower, 1); applyStatus(ctx.g, ctx.self, S.Barrier, 1); } });
 char({ key: "リッツ", name: "リッツ", attr: "凶星", hp: 90, skills: ["リッツ/5", "リッツ/3", "リッツ/0"],
   burst: { target: "none", text: "行動力を全部使い、合計(48+行動力1につき8)ダメージを敵全員に均等に",
-    play(ctx) { const p = ctx.g.players[ctx.side]; const n = p.ap; p.ap = 0; p.apSpentThisTurn += n; splitAll(ctx, 48 + 8 * n); } } });
+    play(ctx) { const p = ctx.g.players[ctx.side]; const n = p.ap; p.ap = 0; p.apSpentThisTurn += n; splitDamage(ctx, 48 + 8 * n); } } });
 
 
