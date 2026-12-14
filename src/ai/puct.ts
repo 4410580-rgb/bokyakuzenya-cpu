@@ -37,7 +37,7 @@ export interface SearchBudget {
   /**
    * 事前確率と rollout の方策:v1(0コストに加点・行動力を残した EndTurn を強く罰する・rollout で行動力が残っていれば EndTurn しない)|
    * hold(木も rollout も温存を許す。Carbon B0 の1回目。旧に −29 Elo)|
-   * tree_hold(木だけ温存を許す=EndTurn の罰を緩め、PW で EndTurn を常に候補に。rollout は v1 の引き締まった方策のまま。0コストの加点はどちらも外す。Carbon B0 の2回目)。既定 v1
+   * tree_hold(木だけ温存を許す=EndTurn の罰を緩め、PW で EndTurn を常に候補に。rollout は v1 の引き締まった方策のまま。0コストの加点はどちらも外す。Carbon B0 の2回目)。既定 tree_hold
    */
   prior?: "v1" | "hold" | "tree_hold";
   /** 葉の価値:hand(ヒューリスティック評価の evaluate)| blend(0.7×学習済み+0.3×ヒューリスティック評価。Neon C0 [Q3])。既定 blend(学習済みが無ければ hand) */
@@ -272,7 +272,8 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
   blendValue = (budget.valueModel ?? "blend") === "blend" && hasLearnedValue;
   useValueSet(budget.valueSet ?? "cur");
   const soft = (budget.rolloutMode ?? "softmax") === "softmax";
-  const pr = budget.prior ?? "v1";
+  // 既定は tree_hold(v5 で学び直した Value と合わせて旧〈v1・1つ前の重み〉に:ランダム編成 51.3%・環境デッキ 54.0%〈Elo +28、95% +2〜+54〉。2026-12-14 21:3x)
+  const pr = budget.prior ?? "tree_hold";
   treeMode = pr === "v1" ? 0 : 1;
   rollMode = pr === "hold" ? 1 : pr === "tree_hold" ? 2 : 0;
   looseRoll = pr === "hold";
