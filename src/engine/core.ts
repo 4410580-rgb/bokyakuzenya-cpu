@@ -320,9 +320,10 @@ function upPctOf(ctx: Ctx, unit: number, aspect: Aspect = Aspect.Damage): number
   const f = fateActive(g, unit);
   if (f?.fate?.powerPct) p += f.fate.powerPct(g, unit, ctx.src, aspect);
   eachFate(g, sideOf(unit), (h, owner) => { if (h.teamPowerPct) p += h.teamPowerPct(g, owner, unit, ctx.src, aspect); });
-  if (ctx.card) p += ctx.card.powerPctMod;
   return p;
 }
+/** カードに付いた%(青石の玉座)。他の補正とは掛け算(実機 2026-12-14 F3) */
+const cardMulPct = (ctx: Ctx) => 100 + (ctx.card ? ctx.card.powerPctMod : 0);
 
 // ---------- ダメージ ----------
 export const enum DK {
@@ -388,7 +389,7 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
       vulnerable: gs(g, t, S.Vulnerable) > 0,
       sturdy: gs(g, t, S.Sturdy) > 0,
       weakPoint: gs(g, t, S.WeakPoint) > 0,
-      extraMulPct: o.mulPct ?? 100,
+      extraMulPct: (o.mulPct ?? 100) * cardMulPct(ctx) / 100,
       // 私的な休息の2倍・貫通先への倍率は攻撃側の切り上げの後(受ける側の段)。2倍はその1回で最初に当たる1体だけ(実機 2026-12-14 v2 A1⑥)
       postMulPct: mulPct * (s >= 0 && gs(g, s, S.PrivateRestNext2x) > 0 ? 2 : 1),
       preScaled: o.preScaled,
@@ -551,7 +552,7 @@ export function splitDamage(ctx: Ctx, total: number, o: DmgOpts = {}): DmgResult
     weaken: gs(g, s, S.Weaken) > 0,
     chargePts: isAtk ? gs(g, s, S.Charge) : 0,
     confusionPct: gs(g, s, S.Confusion) > 0 ? 15 + rand(g, 21) : 0,
-    extraMulPct: o.mulPct ?? 100,
+    extraMulPct: (o.mulPct ?? 100) * cardMulPct(ctx) / 100,
   });
   const each = Math.ceil(atk / es.length - 1e-7);
   for (const t of es) {
@@ -603,19 +604,24 @@ export function heal(ctx: Ctx, u: number, base: number): number {
   const g = ctx.g;
   if (!alive(g, u)) return 0;
   const conf = ctx.self >= 0 && gs(g, ctx.self, S.Confusion) > 0 ? 15 + rand(g, 21) : 0;
-  const n = F.calcHealOrShield(base, effPtsOf(g, ctx.self), upPctOf(ctx, ctx.self, Aspect.Heal), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf);
+  const n = F.calcHealOrShield(base, effPtsOf(g, ctx.self), upPctOf(ctx, ctx.self, Aspect.Heal), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf, cardMulPct(ctx));
   return healRaw(g, u, n);
 }
 export function addShield(ctx: Ctx, u: number, base: number): number {
   const g = ctx.g;
   if (!alive(g, u)) return 0;
   const conf = ctx.self >= 0 && gs(g, ctx.self, S.Confusion) > 0 ? 15 + rand(g, 21) : 0;
-  const n = F.calcHealOrShield(base, effPtsOf(g, ctx.self), upPctOf(ctx, ctx.self, Aspect.Shield), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf);
+  const n = F.calcHealOrShield(base, effPtsOf(g, ctx.self), upPctOf(ctx, ctx.self, Aspect.Shield), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf, cardMulPct(ctx));
   su(g, u, U.Shield, gu(g, u, U.Shield) + n);
   return n;
 }
 
-/** 補正なし(重傷・死闘だけ効く)の回復・シールド。「同量」系に使う */
+/** 与えたダメージと同量の回復(オレッタ 4・ゴリアテの狂気解放・沙耶 2)。重傷・死闘でも減らない(実機 2026-12-14 A3③ オレッタ 4。ゴリアテ・沙耶は仮) */
+export function healExact(g: GameState, u: number, n: number): number {
+  if (!alive(g, u) || n <= 0) return 0;
+  return healRaw(g, u, n);
+}
+/** 補正なし(重傷・死闘だけ効く)の回復・シールド */
 export function healFlat(g: GameState, u: number, n: number): number {
   if (!alive(g, u) || n <= 0) return 0;
   return healRaw(g, u, F.calcHealOrShield(n, 0, 0, 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch)));

@@ -3,7 +3,7 @@ import { S, U, DelayedKind, type Ctx } from "../types.ts";
 import { card, char, CARDS } from "../registry.ts";
 import {
   hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, gs, gu, ss, alive, livingOf,
-  heal, healFlat, loseLife, DK, extremeOf, cleanse, behind, rand, randomLiving, tauntedOf, deadCount, discardWhere,
+  heal, healFlat, healExact, loseLife, DK, extremeOf, cleanse, behind, rand, randomLiving, tauntedOf, deadCount, discardWhere,
   addDelayed, registerDelayed, makeCard, addToDeckRandom, isAttackCard,
 splitDamage, } from "../core.ts";
 import { atkOpts } from "./common.ts";
@@ -149,7 +149,7 @@ card({ key: "ゴリアテ/3", name: "部族仕込み", kind: "skill", cost: 3, t
 card({ key: "ゴリアテ/2②", name: "巨刃の重殺", kind: "skill", cost: 2, target: "enemy", text: "12ダメージ。撃破したら狂気60",
   play(ctx, a) { const r = hit(ctx, a.target, 12); if (r.kills) gainMadness(ctx.g, ctx.self, 60); } });
 char({ key: "ゴリアテ", name: "ゴリアテ", attr: "闘争", hp: 118, skills: ["ゴリアテ/2①", "ゴリアテ/3", "ゴリアテ/2②"],
-  burst: { target: "enemy", text: "28ダメージ、半分回復", play(ctx, a) { const r = hit(ctx, a.target, 28); healFlat(ctx.g, ctx.self, Math.floor(r.final / 2)); } } });
+  burst: { target: "enemy", text: "28ダメージ、半分回復", play(ctx, a) { const r = hit(ctx, a.target, 28); healExact(ctx.g, ctx.self, Math.floor(r.final / 2)); } } });
 
 // ---- ダフォダイル ----
 card({ key: "ダフォダイル/2", name: "千面重畳", kind: "skill", cost: 2, target: "enemy", text: "16ダメージ。このカードを山札に戻し、すべての千面重畳+4",

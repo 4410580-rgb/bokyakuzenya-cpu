@@ -4,7 +4,7 @@ import { card, char, cardId, CARDS, CHAR_LIST } from "../registry.ts";
 import {
   hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive,
   livingOf, heal, addShield, loseLife, rand, DK, addDelayed, registerDelayed, gainCard, extremeOf, cleanse,
-  unitsOf, revive, deadCount, sideOf, makeCard, discardWhere, takeHistory, healFlat, addShieldFlat,
+  unitsOf, revive, deadCount, sideOf, makeCard, discardWhere, takeHistory, healFlat, healExact, addShieldFlat,
 } from "../core.ts";
 import { atkOpts } from "./common.ts";
 
@@ -163,7 +163,7 @@ card({ key: "オレッタ/4", name: "腺細胞再構", kind: "skill", cost: 4, p
   play(ctx, a) {
     const grief = gs(ctx.g, a.target, S.Grief) > 0;
     const r = hit(ctx, a.target, 20);
-    healFlat(ctx.g, ctx.self, grief ? r.dealt * 2 : r.dealt);
+    healExact(ctx.g, ctx.self, grief ? r.dealt * 2 : r.dealt);
   } });
 char({ key: "オレッタ", name: "オレッタ", attr: "凶星", hp: 86, skills: ["オレッタ/0", "オレッタ/2", "オレッタ/4"],
   burst: { target: "none", play(ctx) {

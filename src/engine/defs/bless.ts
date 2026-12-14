@@ -4,7 +4,7 @@ import { card, char, CARDS } from "../registry.ts";
 import * as F from "../rules/formulas.ts";
 import {
   hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, gs, gu, ss, alive, livingOf, heal,
-  healFlat, loseLife, addDelayed, registerDelayed, revive, cleanse, applyMystery, extremeOf, behind, draw,
+  healFlat, healExact, loseLife, addDelayed, registerDelayed, revive, cleanse, applyMystery, extremeOf, behind, draw,
   fireDelayedHeals, featherSeed, unitsOf,
 } from "../core.ts";
 
@@ -80,7 +80,7 @@ char({ key: "タイス", name: "タイス", attr: "祝福", hp: 85, skills: ["�
 
 // ---- 沙耶 ----
 card({ key: "沙耶/2", name: "略奪", kind: "skill", cost: 2, target: "none", text: "前列の敵に5ダメージ(失ったライフ5ごとに+1)、同量回復",
-  play(ctx) { const t = frontOf(ctx.g, enemySide(ctx.side)); if (t >= 0) { const r = hit(ctx, t, 5 + Math.floor(lost(ctx) / 5)); healFlat(ctx.g, ctx.self, r.dealt); } } });
+  play(ctx) { const t = frontOf(ctx.g, enemySide(ctx.side)); if (t >= 0) { const r = hit(ctx, t, 5 + Math.floor(lost(ctx) / 5)); healExact(ctx.g, ctx.self, r.dealt); } } });
 card({ key: "沙耶/X", name: "拡散", kind: "skill", cost: "x", target: "ally", text: "味方1体に羽の種10と同量のライフ。消費した行動力1ごとに+5",
   play(ctx, a) { const n = 10 + 5 * ((ctx as Ctx & { cost?: number }).cost ?? 0); featherSeed(ctx.g, a.target, n); healFlat(ctx.g, a.target, n); } });
 card({ key: "沙耶/0", name: "改変", kind: "skill", cost: 0, target: "ally", text: "味方1体の次のカードの消費-2、自身はライフを15失う",

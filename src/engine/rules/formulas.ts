@@ -73,12 +73,13 @@ export function calcDamage(f: DamageFactors): number {
  * 治癒・シールドの量(実機 2026-12-14 A3):特効・%・特効減少・重傷・死闘はそれぞれ掛け算。
  * 死闘は点数どうし足し算で1点50%減(死闘2で0 → 最低1)。最低1
  */
-export function calcHealOrShield(base: number, effPts: number, upPct: number, downEffPts: number, grief: boolean, deathMatch: number, confusionPct = 0): number {
+export function calcHealOrShield(base: number, effPts: number, upPct: number, downEffPts: number, grief: boolean, deathMatch: number, confusionPct = 0, mulPct = 100): number {
   if (base <= 0) return 0;
   let x = base;
   if (effPts) x = (x * (100 + 10 * effPts)) / 100;
   if (upPct) x = (x * (100 + upPct)) / 100;
   if (confusionPct > 0) x = (x * (100 - confusionPct)) / 100;
+  if (mulPct !== 100) x = (x * mulPct) / 100;
   if (downEffPts > 0) x = (x * Math.max(0, 100 - 10 * downEffPts)) / 100;
   if (grief) x = x / 2;
   if (deathMatch > 0) x = (x * Math.max(0, 100 - 50 * deathMatch)) / 100;
