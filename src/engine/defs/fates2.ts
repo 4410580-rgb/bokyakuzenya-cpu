@@ -126,7 +126,8 @@ fate("苦しみの呪縛", 2, "毎ターン初めての「攻撃」は追加で�
   onAttackAfter: (ctx, u, t) => { const x = atkTarget(ctx, u, t); if (x >= 0 && once(ctx.g, u)) hit(uc(ctx, u), x, 5, { kind: DK.Poison }); } });
 fate("切断と危害", 3, "「攻撃」はライフ+シールドが最も高い敵へ。与えたダメージの150%の出血", {
   overrideAttackTarget: (ctx, u) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), true); setCounter(ctx.g, u, t + 1); return t; },
-  onAttackAfter: (ctx, u, _t, dealt) => { const t = counter(ctx.g, u) - 1; if (t >= 0 && alive(ctx.g, t)) applyStatus(ctx.g, t, S.Bleed, Math.floor((dealt * 3) / 2)); } });
+  // 出血はバリアで止まっても付く(計算後のダメージの150%。ランク戦の録画 0050:無効化で出血15)
+  onAttackAfter: (ctx, u, _t, _dealt, _hits, final) => { const t = counter(ctx.g, u) - 1; if (t >= 0 && alive(ctx.g, t)) applyStatus(ctx.g, t, S.Bleed, Math.floor((final * 3) / 2)); } });
 fate("夜に伏す", 2, "ターン終了時、ライフ+シールドが最も低い敵に出血(行動力上限×2)", {
   onTurnEnd: (ctx, u) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), false); if (t >= 0) applyStatus(ctx.g, t, S.Bleed, 2 * ctx.g.players[sideOf(u)].apMax); } });
 fate("親友へ", 2, "狂気解放後、ライフ+シールドが最も低い味方にバリア3", {

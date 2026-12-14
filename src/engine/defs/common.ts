@@ -3,7 +3,7 @@ import { S, U, DelayedKind, type Ctx } from "../types.ts";
 import { card, keyOrderIds, cardId } from "../registry.ts";
 import {
   hit, frontOf, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive, behind, livingOf,
-  heal, discardWhere, rand, DK, addDelayed, registerDelayed, gainCard, sideOf, fateOf,
+  heal, discardWhere, rand, DK, addDelayed, registerDelayed, gainCard, sideOf, fateOf, addDelayedHeal,
 } from "../core.ts";
 
 /** 「攻撃」として扱うカードのダメージの付け方(ロータン・コスト0 の貫通50%) */
@@ -67,7 +67,8 @@ card({
 
 card({
   key: "新世界に捧ぐ", name: "新世界に捧ぐ", kind: "keyOrder", cost: 0, target: "enemy",
-  // 実際の処理(ユーザー確認):敵1体に重傷+貫通。味方全体を10回復、重傷が解除したシールド・遅延治癒5点ごとに+1
+  // 実際の処理(ユーザー確認):敵1体に重傷+貫通。味方全体に遅延治癒10、重傷が解除したシールド・遅延治癒5点ごとに+1
+  // その場では回復しない(ランク戦の録画 0063:味方全員に遅延治癒10。開発者 2026-12-14 15:4x)
   play(ctx, a) {
     const g = ctx.g;
     let removed = 0;
@@ -78,7 +79,7 @@ card({
       applyStatus(g, t, S.Grief, 1);
     }
     const n = 10 + Math.floor(removed / 5);
-    for (const u of livingOf(g, ctx.side)) heal(ctx, u, n);
+    for (const u of livingOf(g, ctx.side)) addDelayedHeal(ctx, u, n);
   },
 });
 

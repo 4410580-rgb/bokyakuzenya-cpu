@@ -20,9 +20,13 @@ card({ key: "落日", name: "落日", kind: "fate", cost: 3, target: "allyAny", 
 card({ key: "安息の口づけ", name: "安息の口づけ", kind: "fate", cost: 5, target: "allyAny", play() {},
   fate: {
     onEquip: (ctx, u) => applyStatus(ctx.g, u, S.SpecialEff, 3),
-    onKill: (ctx, _u, victim, overkill) => {
+    onKill: (ctx, u, victim, overkill) => {
       // 超過で後ろの敵も倒れたら、余りはさらに後ろへ続く(実機 2026-12-14 09:32)
+      // 超過には装備者の倦怠がもう一度掛かる(ランク戦の録画:倦怠のヘロットの32で残り27を倒し、後ろへ3。開発者 15:4x「倦怠が二重に入る」)。
+      // 特効は二重に入らない(入れば4)。強化も同じくもう一度掛かると見る(仮・未確認)
       let rest = overkill, v = victim;
+      if (gs(ctx.g, u, S.Weaken) > 0) rest = Math.ceil(rest * 0.5 - 1e-7);
+      if (gs(ctx.g, u, S.Empower) > 0) rest = Math.ceil(rest * 1.25 - 1e-7);
       while (rest > 0) {
         const b = behind(ctx.g, v);
         if (b < 0) break;

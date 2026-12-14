@@ -133,7 +133,8 @@ test("実機 2026-12-14:復活すると狂気は死ぬ前のまま、最大ラ�
   hit(ctx, SAL, 50);
   assert.equal(gu(g, SAL, U.Alive), 0);
   assert.ok(revive(ctx, SAL, 15));
-  assert.equal(gu(g, SAL, U.Madness), 70);
+  // 倒れる一撃の狂気(50×50÷150=17)は入り、その後は死ぬ前のまま(ランク戦の録画 2026-12-14:死んだ自1 52→67)
+  assert.equal(gu(g, SAL, U.Madness), 87);
   assert.equal(gu(g, SAL, U.MaxHp), gu(g, SAL, U.InitMaxHp));
   assert.equal(gu(g, SAL, U.Hp), 15);
 });
