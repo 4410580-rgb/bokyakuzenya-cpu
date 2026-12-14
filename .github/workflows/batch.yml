@@ -1,0 +1,136 @@
+# 重い計算(自己対戦・SPRT など)を GitHub の機械で並べて回す。
+# 使い方:jobs/<名前>.json を main に push する(jobs/README.md)。結果は results ブランチの results/<名前>/ に入る。
+# Claude の作業場からは Actions の API を呼べないので、起動は push・結果の受け取りは git で行う。
+name: batch
+
+on:
+  push:
+    branches: [main]
+    paths: ["jobs/*.json"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: batch-${{ github.sha }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.p.outputs.matrix }}
+      any: ${{ steps.p.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: p
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, subprocess
+          before, after = os.environ["BEFORE"], os.environ["AFTER"]
+          if set(before) == {"0"}:
+              files = subprocess.run(["git", "ls-files", "jobs/*.json"], capture_output=True, text=True).stdout.split()
+          else:
+              files = subprocess.run(["git", "diff", "--name-only", "--diff-filter=AM", before, after, "--", "jobs/*.json"], capture_output=True, text=True).stdout.split()
+          inc = []
+          for f in files:
+              j = json.load(open(f, encoding="utf-8"))
+              name = os.path.splitext(os.path.basename(f))[0]
+              for s in range(int(j["shards"])):
+                  inc.append({"job": name, "shard": s})
+          if len(inc) > 256:
+              raise SystemExit(f"shards の合計が多すぎる: {len(inc)}(上限 256)")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as o:
+              o.write("matrix=" + json.dumps({"include": inc or [{"job": "-", "shard": 0}]}) + "\n")
+              o.write("any=" + ("1" if inc else "0") + "\n")
+          print(inc)
+          EOF
+
+  run:
+    needs: plan
+    if: needs.plan.outputs.any == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: 計算
+        env:
+          JOB: ${{ matrix.job }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 - <<'EOF'
+          # 1台の中のコアの数だけ並べる。{start} {n} {out} {shard} {sub} を埋める
+          import json, os, subprocess, time
+          job, shard = os.environ["JOB"], int(os.environ["SHARD"])
+          j = json.load(open(f"jobs/{job}.json", encoding="utf-8"))
+          per, base = int(j["per"]), int(j.get("start", 0))
+          procs = int(j.get("procs", os.cpu_count() or 2))
+          os.makedirs("out", exist_ok=True)
+          s0 = base + shard * per
+          sizes = [per // procs + (1 if i < per % procs else 0) for i in range(procs)]
+          ps, st = [], s0
+          for i, n in enumerate(sizes):
+              if n == 0:
+                  continue
+              cmd = j["cmd"].format(start=st, n=n, out=f"out/{job}-{shard:03d}-{i}.jsonl", shard=shard, sub=i)
+              print("$", cmd, flush=True)
+              ps.append(subprocess.Popen(cmd, shell=True, stdout=open(f"out/{job}-{shard:03d}-{i}.log", "w"), stderr=subprocess.STDOUT))
+              st += n
+          t0 = time.time()
+          codes = [p.wait() for p in ps]
+          print("exit", codes, f"{time.time()-t0:.0f}s")
+          EOF
+          tail -n 3 out/*.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: res-${{ matrix.job }}-${{ matrix.shard }}
+          path: out/
+          retention-days: 7
+
+  collect:
+    needs: [plan, run]
+    if: always() && needs.plan.outputs.any == '1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: res-*
+          path: arts
+          merge-multiple: true
+      - name: results ブランチに入れる
+        env:
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+          RUN: ${{ github.run_id }}
+        run: |
+          git init -q r && cd r
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          if git fetch -q --depth 1 origin results; then git checkout -q -b results FETCH_HEAD; else git checkout -q --orphan results; fi
+          for job in $(ls ../arts | sed -n 's/^\(.*\)-[0-9][0-9][0-9]-[0-9]*\.\(jsonl\|log\)$/\1/p' | sort -u); do
+            mkdir -p "results/$job/logs"
+            cat ../arts/"$job"-*.jsonl > "results/$job/$job.jsonl" 2>/dev/null || true
+            cp ../arts/"$job"-*.log "results/$job/logs/" 2>/dev/null || true
+            echo "run=$RUN sha=$SHA lines=$(wc -l < results/$job/$job.jsonl)" > "results/$job/RUN.txt"
+          done
+          git add -A
+          git commit -qm "results: run $RUN ($SHA)" || exit 0
+          for i in 1 2 3; do git push -q origin results && break; git fetch -q --depth 1 origin results && git rebase -q FETCH_HEAD; done
