@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>忘却前夜 試作対戦</title>
-<meta name="claude:search" content="カードバトル「忘却前夜」の対人戦を一人で試せる確認用の対戦ページ。実機の戦闘画面と同じ位置に、左に自分・右に相手の4体、下に手札、右下に終了ボタンを置いた横画面で、縦持ちでは90度回して表示する。手札をタップして黄色い輪の対象をタップするか、ドラッグして使う。片方を CPU に任せられるターン制カードゲーム。">
+<meta name="claude:search" content="カードバトル「忘却前夜」の対人戦を一人で試せる確認用の対戦ページ。実機の戦闘画面と同じ位置に、左に自分・右に相手の4体、下に手札、右下に終了ボタンを置いた横画面で、縦持ちでは90度回して表示する。手札をタップして黄色い輪の対象をタップするか、盤面へ上げて使う(対象のあるカードは中央で止まり、黄色い輪をタップ)。片方を CPU に任せられるターン制カードゲーム。">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--ink:#ece6dc;--dim:#a39a8e;--cyan:#7fe3da;--gold:#f2d24b;--red:#ff6b6b;--grn:#6fe39a;--blue:#8fc8ff}
@@ -193,7 +193,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
     <label>B の操作 <select id="ctlB"><option value="h">自分</option><option value="c">CPU</option></select></label>
     <label>先攻 <select id="first"><option value="r">ランダム</option><option value="0">A</option><option value="1">B</option></select></label>
     <div class="bt"><button class="btn" id="new">新しい対戦</button><button class="btn" id="undo">1手戻す</button><button class="btn" id="close">閉じる</button></div>
-    <p>配置は実機の戦闘画面と同じ(Android 16:9 のステージ)。縦持ちでは90度回して表示します(スマホを横にして遊ぶ)。手札をタップ→黄色い輪の対象をタップ(対象のないカードはもう一度タップ)。押したまま動かすとドラッグで使えます。解放が光っているキャラをタップすると狂気解放。片方だけ自分で操作する時は自分が左、両方の時は番の側が左。</p>
+    <p>配置は実機の戦闘画面と同じ(Android 16:9 のステージ)。縦持ちでは90度回して表示します(スマホを横にして遊ぶ)。手札をタップ→黄色い輪の対象をタップ(対象のないカードはもう一度タップ)。押したまま盤面へ上げると、対象のないカードは発動、対象のあるカードは中央に固定され黄色い輪のタップで発動します。解放が光っているキャラをタップすると狂気解放。片方だけ自分で操作する時は自分が左、両方の時は番の側が左。</p>
     <p>試作のカードで動く確認用。CPU は自分のターンの最後までを読む仮の CPU(ビームサーチ)。仕様は仮決めを含みます。</p>
   </div>
 </div>

@@ -1,6 +1,6 @@
 // 確認用の対戦ページ。配置は実機の戦闘画面(Android 16:9 のステージ 1920×1080。大きさは実機のまま)、見た目はシンプル。
 // 縦持ちではステージを90度回して横画面にする(artifact のタブが上に出るので、縦のまま表示して中身だけ横にする)。
-// 操作は実機に合わせる(Neon B0 のレビュー 3往復を反映):
+// 操作は実機に合わせる(旧 Neon B0 のレビュー・Neon B0 2通目を反映):
 //  手札を押す → 指の上に効果文入りの大きいカード。使えるカードは持ち上がり、使うキャラの足元が光り、対象に黄色い輪
 //    (使えないカード・相手の番は、押している間だけ大きいカードで読める)
 //  そのまま動かす → カードが指に付いてくる → 盤面まで上げて離す(枠が金色):対象なしは使う/対象ありはカードが真ん中で止まり、キャラをタップして選ぶ(実機:スライドで対象は選ばない)/手札へ戻すとやめる
@@ -24,7 +24,7 @@ const W = 1920;
 const X_ME = [758, 570, 380, 188], Y_ME = [632, 640, 648, 655];
 const X_OP = [1163, 1353, 1542, 1733], Y_OP = [632, 640, 648, 656];
 const HAND_TOP = 812, HAND_W = 1300, CARD_W = 232, CARD_H = 350;
-const FIX_TOP = 130; // 対象ありのカードを止める高さ(前列の2体の間)
+const FIX_TOP = 190; // 対象ありのカードを止める高さ(前列の2体の輪の間。0.85 倍の見た目は y=242〜540 で、3行以上のバナーとも重ならない)
 const PLAY_LINE = HAND_TOP - 80; // 対象なしのカードは、指がここより上で離すと使う(プレートの下端より上)
 
 let g: GameState;
@@ -139,7 +139,6 @@ function onResize() { // ドラッグ中に大きさが変わったらキャン�
   if (!drag) return;
   try { $("stage").releasePointerCapture(drag.id); } catch { /* もう外れている */ }
   drag = null;
-  $("float").hidden = true;
   if (peek !== null) { peek = null; clearTimeout(tipTimer); hideTip(); } // 読んでいただけ:モーダルの選択・隠す状態は残す
   else clearSel();
   render();
@@ -220,7 +219,8 @@ function act(a: Action) {
   // 効果で山札から引いた枚数(ターンの始めのドロー・山札から選んで加える選択は除く)を「+N ドロー」。キーオーダーは前列の味方の上
   if (g.turn === turnBefore && g.active === activeBefore && k !== AK.EndTurn && k !== AK.Mulligan) {
     const pa = g.players[activeBefore];
-    // 山札を作り直した(engine は新しいカードを作る)時は、手札に新しく入ったカードを全部ドローと数える(効果で受け取ったカードと重なる時だけ多めに出る)
+    // 山札を作り直した(engine は新しいカードを作る)時は、手札に新しく入ったカードを全部ドローと数える(効果で受け取ったカードと重なる時だけ多めに出る)。
+    // rebuilt は山札にカードを足す効果でも true になるので、「山札に足す」と「手札に作る」を同時にするカードでは多めに数える(Neon B0 2通目)。engine が実際に引いた枚数を返せるようになったら置き換える
     const rebuilt = pa.deck.some((c) => !deckUids.has(c.uid));
     const drawn = pa.hand.filter((c) => deckUids.has(c.uid) || (rebuilt && !uidsBefore.has(c.uid))).length;
     let at = actorU >= 0 && alive(g, actorU) ? actorU : -1;
@@ -281,7 +281,7 @@ function needsChoice(): boolean {
   return !!CARDS[g.players[g.active].hand[sel].defId].choiceLabels && new Set(selActs().map(aChoice)).size > 1;
 }
 /** 選択・モーダルの選択・状態説明をまとめて戻す */
-function clearSel() { sel = null; selChoice = null; dropTarget = -1; choiceOpen = false; pickSel = null; pickHidden = false; clearTimeout(tipTimer); hideTip(); if (armed) { armed = false; $("float").hidden = true; } }
+function clearSel() { sel = null; selChoice = null; dropTarget = -1; choiceOpen = false; pickSel = null; pickHidden = false; armed = false; clearTimeout(tipTimer); hideTip(); } // #float の表示は syncSel だけで決める
 const usableCard = (i: number) => canAct() && !g.pending && legalActions(g).some((a) => aKind(a) === AK.PlayCard && aIndex(a) === i);
 
 // ---------- 描画 ----------
@@ -366,16 +366,20 @@ function renderBanner() {
       body = `${burstText(u)}(今:ライフ ${gu(g, u, U.Hp)}/${gu(g, u, U.MaxHp)}${sts ? "・" + sts : ""})`;
     }
     const cand = selActs();
-    const hint = cand.some((a) => aTarget(a) >= 0) ? "黄色い輪の対象をタップ(もう一度カードをタップでやめる)" : sel >= 0 ? "もう一度タップか盤面へドラッグで使う" : "もう一度タップで解放";
+    const hint = cand.some((a) => aTarget(a) >= 0)
+      ? (armed ? "黄色い輪の対象をタップ(他をタップでやめる)" : "黄色い輪の対象をタップ(もう一度カードをタップでやめる)")
+      : sel >= 0 ? "もう一度タップか盤面へドラッグで使う" : "もう一度タップで解放";
     html = `<b class="mc">${esc(head)}</b><span>${esc(body)}</span><em>${hint}</em>`;
   }
   b.innerHTML = html;
   b.classList.toggle("on", !!html);
 }
 
-/** DOM を作り直さず、選択の見た目(手札の .sel・キャラの .tgt/.actor・効果文)だけ変える。押した指の起点の要素を消さない */
+/** DOM を作り直さず、選択の見た目(手札の .sel・キャラの .tgt/.actor・効果文・真ん中で止めたカード)だけ変える。押した指の起点の要素を消さない。
+ *  指を離している間の #float(真ん中で止めたカード)はここだけで決める(Neon B0 2通目:armed の後片付けの漏れを構造でなくす) */
 function syncSel() {
   const human = canAct();
+  if (!human || sel === null || sel < 0 || choiceOpen || !!g.pending) armed = false;
   const targets = new Set<number>();
   if (human) for (const a of selActs()) if (aTarget(a) >= 0) targets.add(aTarget(a));
   const actor = sel === null || !human ? -1 : sel >= 0 ? g.players[g.active].hand[sel]?.owner ?? -1 : -1 - sel;
@@ -390,6 +394,14 @@ function syncSel() {
     const u = Number(el.dataset.u);
     el.classList.toggle("tgt", targets.has(u));
     el.classList.toggle("actor", u === actor);
+  }
+  if (!drag) { // 押している間・ドラッグ中の #float は pointer の処理が持つ
+    const f = $("float");
+    if (armed && sel !== null && sel >= 0) {
+      floatCard(sel, false);
+      f.className = "drag fixed";
+      f.style.left = `${W / 2 - CARD_W / 2}px`; f.style.top = `${FIX_TOP}px`;
+    } else f.hidden = true;
   }
   renderBanner();
 }
@@ -493,7 +505,7 @@ document.addEventListener("click", (e) => {
   if (!el || (el as HTMLButtonElement).disabled) return;
   const id = el.id;
   if (id === "gear") { $("menu").hidden = false; hideTip(); clearTimeout(cpuTimer); return; }
-  if (id === "close") { $("menu").hidden = true; return render(); }
+  if (id === "close") { $("menu").hidden = true; viewSide = wantSide(); return render(); } // 自分/CPU を切り替えたら左の側も合わせる
   if (id === "new") return start();
   if (id === "undo") return undo();
   if (id === "logBtn") { $("log").hidden = false; return; }
@@ -544,7 +556,7 @@ document.addEventListener("click", (e) => {
 function keyCard(i: number) {
   if (!usableCard(i)) return;
   if (sel === i) return tapAgain();
-  sel = i; selChoice = null; syncSel();
+  sel = i; selChoice = null; armed = false; syncSel();
 }
 /** 選んでいるカードをもう一度押した:対象なしは使う/選択肢つきはモーダル/対象ありはやめる */
 function tapAgain() {
@@ -555,7 +567,7 @@ function tapAgain() {
 }
 
 // ---------- 押す・ドラッグ(手札) ----------
-let drag: { id: number; i: number; x0: number; y0: number; moved: boolean; wasSel: boolean; hasTarget: boolean; hasNoTarget: boolean } | null = null;
+let drag: { id: number; i: number; x0: number; y0: number; moved: boolean; wasSel: boolean } | null = null;
 /** 押している間の大きいカード/ドラッグ中のカード(1つの要素をクラスで切り替える) */
 function floatCard(i: number, big: boolean) {
   const c = g.players[viewSide].hand[i];
@@ -569,14 +581,6 @@ function placeFloat(sx: number, sy: number, big: boolean) {
   if (big) { f.style.left = `${Math.max(10, Math.min(W - 350, sx - 170))}px`; f.style.top = `${HAND_TOP - 560}px`; }
   else { f.style.left = `${sx - CARD_W / 2}px`; f.style.top = `${sy - CARD_H - 24}px`; } // 0.85 倍は下端基準なので、下端が指の 24px 上
 }
-/** 対象ありのカードを盤面の真ん中(前列の2体の間)で止める */
-function armCard(i: number) {
-  armed = true;
-  floatCard(i, false);
-  const f = $("float");
-  f.classList.add("fixed");
-  f.style.left = `${W / 2 - CARD_W / 2}px`; f.style.top = `${FIX_TOP}px`;
-}
 document.addEventListener("pointerdown", (e) => {
   if (e.isPrimary) swallowAt = 0; // 新しく押した:この後の click は本物
   if (!e.isPrimary || drag) return;
@@ -585,17 +589,16 @@ document.addEventListener("pointerdown", (e) => {
   const i = Number(el.dataset.i);
   try { $("stage").setPointerCapture(e.pointerId); } catch { /* 取れなくても動く */ }
   const usable = usableCard(i);
-  if (armed) { armed = false; $("float").hidden = true; } // 止めていたカードは手札に戻す
   const wasSel = sel === i;
-  if (usable && !wasSel) { sel = i; selChoice = null; dropTarget = -1; choiceOpen = false; }
-  if (!usable) peek = i; // 使えないカード・相手の番:押している間だけ読む(選ばない・光らせない)
+  if (usable && !wasSel) { sel = i; selChoice = null; dropTarget = -1; choiceOpen = false; armed = false; } // 別のカードを選んだ:止めていたカードは手札に戻す
+  if (!usable) peek = i; // 使えないカード・相手の番:押している間だけ読む(選ばない・光らせない。止めていたカードは離すと戻る)
   syncSel(); // DOM は作り直さない
-  const cand = usable ? selActs() : [];
-  drag = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, moved: false, wasSel, hasTarget: cand.some((a) => aTarget(a) >= 0), hasNoTarget: cand.some((a) => aTarget(a) < 0) };
+  drag = { id: e.pointerId, i, x0: e.clientX, y0: e.clientY, moved: false, wasSel };
+  clearTimeout(tipTimer);
+  if (armed && wasSel) return; // 真ん中で止めているカードの元(薄い手札)を押した:大きいカードを出さない(タップでやめる時にちらつかない)
   const [sx, sy] = toStage(e.clientX, e.clientY);
   floatCard(i, true);
   placeFloat(sx, sy, true); // 押している間は大きいカード(実機と同じ)
-  clearTimeout(tipTimer);
   const f = $("float"), defId = g.players[viewSide].hand[i].defId;
   tipTimer = setTimeout(() => showTip(textOf(defId), parseFloat(f.style.left), 340, HAND_TOP - 560), 600) as unknown as number; // 押し続けると状態説明
 });
@@ -617,9 +620,8 @@ function endDrag(e: PointerEvent, cancel: boolean) {
   const d = drag;
   drag = null;
   swallowAt = Date.now();
-  clearTimeout(tipTimer); hideTip();
-  if (!armed) $("float").hidden = true;
-  if (peek !== null) { peek = null; return syncSel(); } // 読んでいただけ:離すと閉じる
+  clearTimeout(tipTimer); hideTip(); // #float の表示・非表示は、この後の syncSel / render が決める
+  if (peek !== null) { peek = null; return syncSel(); } // 読んでいただけ:離すと閉じる(止めていたカードは真ん中に戻る)
   if (!d.moved) { // タップ
     if (cancel) { clearSel(); return syncSel(); }
     if (d.wasSel) return tapAgain();
@@ -628,12 +630,12 @@ function endDrag(e: PointerEvent, cancel: boolean) {
   if (cancel) { clearSel(); return syncSel(); }
   const sy = toStage(e.clientX, e.clientY)[1];
   if (sy < PLAY_LINE) { // 盤面まで上げて離した
-    const a = readyNoTarget(selActs());
+    const cand = selActs();
+    const a = readyNoTarget(cand);
     if (a !== null) return act(a); // 対象なし:使う
-    if (d.hasNoTarget && needsChoice()) { $("float").hidden = true; choiceOpen = true; return render(); } // 対象なしの選択肢がある:選択のモーダル
-    if (d.hasTarget) { armCard(d.i); return syncSel(); } // 対象あり:真ん中で止めて、キャラをタップして選ぶ
+    if (cand.some((x) => aTarget(x) < 0) && needsChoice()) { choiceOpen = true; return render(); } // 対象なしの選択肢がある:選択のモーダル
+    if (cand.some((x) => aTarget(x) >= 0)) { armed = true; return syncSel(); } // 対象あり:真ん中で止めて、キャラをタップして選ぶ
   }
-  $("float").hidden = true;
   clearSel(); syncSel(); // 手札へ戻した:やめる
 }
 document.addEventListener("pointerup", (e) => endDrag(e, false));
