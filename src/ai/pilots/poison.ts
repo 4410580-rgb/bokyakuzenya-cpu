@@ -8,6 +8,12 @@
 // ・吸う:環行・ラモンナへ(もう攻撃した後ならサルバドルかアイギス)
 // ・旅の荷物:①腐朽の贈り物 ②死の分析 ③相手の強い運命の札 を写す
 // ・マリガン:相手にマーフィー・ニムフィーアがいる時は現実模倣(環行・ラモンナ 2①)も残す
+// 開発者 2026-12-14 17:13(ランク戦の録画のターン2 の手の理由):
+// ・小さな守護者(アイギス 0・挑発・1枚引く)は行動力を使わないので、いつ打ってもよい=一番効く時まで取っておく。
+//   効く時=相手のオルラの麻痺・毒の詩、サンガーの倦怠(狂気解放)を、アイギスに受けさせる時(終盤)。
+//   取っておく損:環行・ラモンナの狂気解放の履歴が汚れる事がある(小さな守護者がスキルの履歴に入って、拾う2枚の枠を取る)→ 手札を見て決める
+// ・「攻撃」を取っておく:味方のライフが減って、相手のヘロット 2・1(ライフ+シールドが最も高い敵)やオルラ 3 の当たり先が
+//   環行・ラモンナに移りそうな時、次のターンに吸うを引いて付けてから「攻撃」を打てば15回復の得になる(未実装・セオリーとして残す)
 // それ以外の細かい手はビームサーチに任せる
 import {
   legalActions, aKind, aIndex, aTarget, AK, pack, CARDS, CHAR_LIST, gu, su, alive, U, unitsOf, enemySide, cloneGame,
@@ -79,6 +85,14 @@ export function poisonPilotMove(g: GameState, opts: BeamOpts = {}): Action {
   if (ramonna !== undefined && gu(g, ramonna, U.Madness) >= 100 && !burstPick(g, side).some((k) => KEEP_LAST.has(k))) {
     view = cloneGame(g);
     su(view, ramonna, U.Madness, 99);
+  }
+  // 小さな守護者は、次の相手のターンにオルラの詩・サンガーの狂気解放が来そうな時まで取っておく(手札が上限で引けない時も使わない)
+  const foes = unitsOf(enemySide(side)).filter((u) => alive(g, u));
+  const threat = foes.some((u) => (charKey(g, u) === "サンガー" && gu(g, u, U.Madness) >= 80) || charKey(g, u) === "オルラ");
+  const aegisAlive = mine.some((u) => charKey(g, u) === "アイギス");
+  if (!(threat && aegisAlive) && p.hand.some((c) => CARDS[c.defId].key === "アイギス/0")) {
+    if (view === g) view = cloneGame(g);
+    for (const c of view.players[side].hand) if (CARDS[c.defId].key === "アイギス/0") c.costMod += 99;
   }
   // 毒の蔓延・聖なる骨肉はターンの最後のスキルにする:ビームが終わろうとした時に打つ
   const a = beamMove(view, opts);
