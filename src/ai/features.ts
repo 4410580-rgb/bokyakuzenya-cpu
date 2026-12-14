@@ -1,12 +1,13 @@
 // Value 学習の特徴量(Neon C0 [Q3] step1・[Q4] 1)。side から見た「自分−相手」の密な特徴量と、ターンをまたぐ準備のスパースな特徴量。
 // 学習はターン終了直後の局面だけ(残りの行動力が中途半端な局面を混ぜない)
 import { gu, gs, alive, unitsOf, enemySide, CARDS, U, S, DelayedKind, type GameState, type Side } from "../engine/index.ts";
+import { tauntFeatures } from "./taunt.ts";
 
 /** 状態のうち公開の物(内部の印は除く) */
 export const PUBLIC_ST = S.ApBorrow + 1; // = 34
 
 const SIDE_DIMS = 14 + PUBLIC_ST;
-export const DENSE_DIMS = SIDE_DIMS + 6; // 自分−相手の差 + 手番まわり + 最後のスキルのコスト(自分・相手)
+export const DENSE_DIMS = SIDE_DIMS + 9; // 自分−相手の差 + 手番まわり + 最後のスキルのコスト(自分・相手)+ 挑発の3つ(自分−相手)
 
 function sideFeat(g: GameState, side: Side, out: Float32Array) {
   // 概算のスケールで割って揃える(L2 正則化が均一に効くように)
@@ -54,6 +55,11 @@ export function denseFeatures(g: GameState, side: Side): Float32Array {
   const lc = (id: number) => { const c = id ? CARDS[id]?.cost : 0; return typeof c === "number" ? c / 5 : 0; };
   out[SIDE_DIMS + 4] = lc(g.players[side].lastSkillDefId);
   out[SIDE_DIMS + 5] = lc(g.players[enemySide(side)].lastSkillDefId);
+  // 挑発の打ち方(開発者 2026-12-14 17:15):手札の挑発のカード・付いている挑発×単体の狂気解放の脅威・同×単体のスキル(自分−相手)。末尾に足したので、古い重みはここが0のまま使える
+  const ta = tauntFeatures(g, side), tb = tauntFeatures(g, enemySide(side));
+  out[SIDE_DIMS + 6] = ta[0] - tb[0];
+  out[SIDE_DIMS + 7] = ta[1] - tb[1];
+  out[SIDE_DIMS + 8] = ta[2] - tb[2];
   return out;
 }
 

@@ -8,7 +8,8 @@ VALUE_WEIGHTS.dense.forEach((v, i) => { if (i < DENSE_DIMS) dense[i] = v; });
 const ls = new Float64Array(CARDS.length + 1), lso = new Float64Array(CARDS.length + 1);
 for (const [k, v] of Object.entries(VALUE_WEIGHTS.lastSkill)) ls[cardId(k)] = v;
 for (const [k, v] of Object.entries(VALUE_WEIGHTS.lastSkillOpp)) lso[cardId(k)] = v;
-export const hasLearnedValue = VALUE_WEIGHTS.dense.length === DENSE_DIMS;
+// 特徴量を末尾に足した時は、学び直すまで足した分の重みを0で使う
+export const hasLearnedValue = VALUE_WEIGHTS.dense.length > 0 && VALUE_WEIGHTS.dense.length <= DENSE_DIMS;
 
 export function learnedWinProb(g: GameState, side: Side): number {
   const x = denseFeatures(g, side);
