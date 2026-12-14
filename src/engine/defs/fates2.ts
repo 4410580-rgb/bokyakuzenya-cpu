@@ -134,9 +134,10 @@ fate("親友へ", 2, "狂気解放後、ライフ+シールドが最も低い味
 fate("記憶障害", 2, "狂気解放後、行動力2。次のターンから行動力を1前借り(仮:1回)", {
   afterBurst: (ctx, u) => { ctx.g.players[sideOf(u)].ap += 2; ss(ctx.g, u, S.ApBorrow, gs(ctx.g, u, S.ApBorrow) + 1); } });
 fate("心の障壁", 2, "狂気解放後、味方全員に15シールド", { afterBurst: (ctx, u) => { for (const v of allies(ctx.g, u)) addShield(uc(ctx, u), v, 15); } });
-// 実際の処理(実機 2026-12-14 B3):軟化の敵を優先する処理は無い。「攻撃」は対象を軟化にしてから当たる
+// 実際の処理(実機 2026-12-14 B3):軟化の敵を優先する処理は無い。「攻撃」は対象を軟化にしてから当たる。
+// バリアで止まっても軟化は付き(v2 N1 11:31)、堅固とは相殺する(11:47)。「攻撃」として扱う全体のスキルなら当たる全員に付く(11:47)
 fate("臨界点", 3, "「攻撃」は対象を軟化にしてから当たる。装備時とターン終了時に蓄力1", {
-  onAttackBefore: (ctx, u, t) => { const x = atkTarget(ctx, u, t); if (x >= 0) applyStatus(ctx.g, x, S.Vulnerable, 1); },
+  onAttackHitBefore: (ctx, _u, t) => { applyStatus(ctx.g, t, S.Vulnerable, 1); },
   onEquip: (ctx, u) => applyStatus(ctx.g, u, S.Charge, 1), onTurnEnd: (ctx, u) => applyStatus(ctx.g, u, S.Charge, 1) });
 fate("貴族の杖", 3, "装備時に自身を昏睡。狂気解放の前に味方全員のデバフ解除", {
   onEquip: (ctx, u) => ss(ctx.g, u, S.Coma, 1), beforeBurst: (ctx, u) => { for (const v of allies(ctx.g, u)) cleanse(uc(ctx, u), ctx.g, v, "debuff"); } });

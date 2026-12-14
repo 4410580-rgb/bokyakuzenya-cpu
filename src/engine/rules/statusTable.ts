@@ -4,7 +4,7 @@
 // カード阻害・狂気封印はデバフで解除できる。死亡→復活したキャラは状態が全部リセットされる。
 // 消える時は全部「持ち主(付けられた側)から見た」時点(ユーザー 03:2x):鈍化・重傷・虚無・認知錯乱・カード阻害・狂気封印は持ち主のターン終了、
 // 挑発・軟化・堅固・弱点は持ち主の次のターン開始、出血は持ち主のターン終了に発動。昏睡は麻痺と同じく1回目で昏睡・2回目で耐性(無効+2倍)・3回目でまた昏睡
-// 「ミューズ確認」= 仮決め
+// 相手のターンに付けられた物も、持ち主のターンの終わりで消える(v2 C3② 11:46〜11:47:虚無・麻痺・倦怠・鈍化・狂気封印・纏着・重傷。虚無などは仮)
 import { S } from "../types.ts";
 
 export const enum Kind {
@@ -45,7 +45,7 @@ def(S.SpecialEffDown, { kind: Kind.Debuff, removable: false, expire: Expire.Neve
 def(S.Strength, { kind: Kind.Buff, removable: false, expire: Expire.Never, max: 0 });
 def(S.Barrier, { kind: Kind.Buff, removable: true, expire: Expire.Never, max: 3 });
 def(S.Counter, { kind: Kind.Buff, removable: true, expire: Expire.OwnTurnStart, max: 0 });
-def(S.Paralyze, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 }); // ミューズ確認
+def(S.Paralyze, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 }); // 持ち主のターン終了時(v2 C3② 仮)
 def(S.FullParalyze, { kind: Kind.Debuff, removable: false, expire: Expire.Never, max: 2 });
 def(S.Entangle, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 }); // 持ち主のターン終了時(自分に付けたら付けたターンの終わり。実機 2026-12-14)
 def(S.Poison, { kind: Kind.Debuff, removable: true, expire: Expire.Never, max: 0 });
@@ -54,7 +54,7 @@ def(S.Coma, { kind: Kind.Debuff, removable: false, expire: Expire.OwnTurnEnd, ma
 def(S.ComaResist, { kind: Kind.Other, removable: false, expire: Expire.Never, max: 1 });
 def(S.Slow, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 3 });
 def(S.Grief, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 });
-def(S.Void, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 }); // 消える時はミューズ確認
+def(S.Void, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max: 1 }); // 持ち主のターン終了時(自分に付けたら付けたターンの終わり。実機 09:18・v2 C3② 仮)
 def(S.Countdown, { kind: Kind.Buff, removable: false, expire: Expire.Never, max: 3 });
 def(S.BlissfulSleep, { kind: Kind.Debuff, removable: false, expire: Expire.Never, max: 3 });
 def(S.SinMark, { kind: Kind.Debuff, removable: false, expire: Expire.Never, max: 0 });

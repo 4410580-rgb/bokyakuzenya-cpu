@@ -43,7 +43,7 @@ KO("腐敗の饗宴", "味方1体に24シールド→対象は死亡し、その
   if (!killUnit(ctx, a.target)) su(g, a.target, U.Shield, 0); // 死亡を抵抗した(極夜と暁)時はシールドが消える(04:35)
   const live = others.filter((u) => gu(g, u, U.Alive) > 0);
   if (!live.length) return;
-  // 均等・端数は切り上げ(開発者 04:37)。重傷・死闘で減らない(開発者 04:37「はず。暫定で」・ミューズ確認)
+  // 均等・端数は切り上げ(開発者 04:37)。重傷・死闘で減らない(開発者 04:37「はず。暫定で」)。キーオーダーは「プレイヤーが使う扱い」で特効も掛からない(v2 A3③ 11:07)
   const eh = Math.ceil(hp / live.length), es = Math.ceil(sh / live.length);
   for (const u of live) {
     su(g, u, U.Hp, Math.min(gu(g, u, U.MaxHp), gu(g, u, U.Hp) + eh));

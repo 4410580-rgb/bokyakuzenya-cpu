@@ -242,6 +242,8 @@ export interface FateHooks {
   afterBurst?: (ctx: Ctx, unit: number) => void;
   onAllyBurst?: (ctx: Ctx, owner: number, actor: number) => void;
   onAttackBefore?: (ctx: Ctx, unit: number, target: number) => void;
+  /** 「攻撃」(として扱う物も含む)が1体に当たる直前。全体・多段・貫通先にも1回ずつ(臨界点) */
+  onAttackHitBefore?: (ctx: Ctx, unit: number, target: number) => void;
   /** dealt = その「攻撃」で与えた量の合計、hits = 当てた体数 */
   onAttackAfter?: (ctx: Ctx, unit: number, target: number, dealt: number, hits: number) => void;
   onAllyAttack?: (ctx: Ctx, owner: number, actor: number) => void;

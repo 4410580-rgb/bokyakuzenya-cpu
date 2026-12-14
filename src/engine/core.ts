@@ -267,8 +267,9 @@ export function applyMystery(g: GameState, u: number, buff: boolean) {
     if (mystMad < 0) mystMad = registerDelayed((c, d) => { gainMadness(c.g, d.targetUnit, d.value); });
     addDelayed(g, { side: sideOf(u), kind: DelayedKind.Madness, sourceUnit: u, targetUnit: u, effectId: mystMad, value: n });
   } else if (s === F.MYST_DELAY_HEAL) {
-    if (mystHeal < 0) mystHeal = registerDelayed((c, d) => { healFlat(c.g, d.targetUnit, d.value); });
-    addDelayed(g, { side: sideOf(u), kind: DelayedKind.Heal, sourceUnit: u, targetUnit: u, effectId: mystHeal, value: n });
+    // 量は付けた時の重傷・死闘で決める(遅延治癒の共通ルール。addDelayedHeal と同じ)
+    if (mystHeal < 0) mystHeal = registerDelayed((c, d) => { healRaw(c.g, d.targetUnit, d.value); });
+    addDelayed(g, { side: sideOf(u), kind: DelayedKind.Heal, sourceUnit: u, targetUnit: u, effectId: mystHeal, value: F.calcHealOrShield(n, 0, 0, 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch)) });
   } else if (s === S.Paralyze) hit(ctx, u, n, { kind: DK.Paralyze });
   else if (s === S.Entangle) hit(ctx, u, n, { kind: DK.Entangle });
   else applyStatus(g, u, s as S, n);
@@ -363,6 +364,10 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   const s = ctx.self;
   const kind = o.kind ?? DK.Normal;
   const active = kind !== DK.Tick && kind !== DK.Reflect;
+  if (active && s >= 0 && ctx.src & SourceKind.Attack) {
+    fateOf(g, s)?.onAttackHitBefore?.(ctx, s, t);
+    if (!alive(g, t)) return;
+  }
   let b = base;
   let applyComa = false;
   if (kind === DK.Paralyze || kind === DK.ParalyzePoison) { if (gs(g, t, S.Paralyze) > 0) b *= 2; }
@@ -825,6 +830,19 @@ export const DELAY_REVIVE_ID = registerDelayed((ctx, d) => {
   // 復活+回復(活性):回復の分に死闘が掛かる(実機 2026-12-14 D4③)
   if (revive(ctx, d.targetUnit, F.calcHealOrShield(d.value, 0, 0, 0, false, gs(ctx.g, d.targetUnit, S.DeathMatch)))) addShield({ ...ctx, self: -1 }, d.targetUnit, 20);
 });
+
+/**
+ * 遅延治癒:量は付けた時に補正込み(特効・%・重傷・死闘)で決め、発動の時は決まった量のまま(実機 C1 10:29:
+ * 7ターン目に付けた遅延治癒は8ターン目の死闘で減らない。v2 D4④:シレストの25も付いた時の死闘で決まる)
+ */
+const DELAY_HEAL_FIXED = registerDelayed((ctx, d) => { healRaw(ctx.g, d.targetUnit, d.value); });
+export function addDelayedHeal(ctx: Ctx, u: number, base: number) {
+  const g = ctx.g;
+  if (!alive(g, u) || base <= 0) return;
+  const conf = ctx.self >= 0 && gs(g, ctx.self, S.Confusion) > 0 ? 15 + rand(g, 21) : 0;
+  const n = F.calcHealOrShield(base, effPtsOf(g, ctx.self), upPctOf(ctx, ctx.self, Aspect.Heal), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf, cardMulPct(ctx));
+  addDelayed(g, { side: sideOf(u), kind: DelayedKind.Heal, sourceUnit: ctx.self, targetUnit: u, effectId: DELAY_HEAL_FIXED, value: n });
+}
 
 function fireDelayed(g: GameState, side: Side, timing: 0 | 1 | 2, only?: (d: DelayedEffect) => boolean) {
   const fire: DelayedEffect[] = [];

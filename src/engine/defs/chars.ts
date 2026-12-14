@@ -4,7 +4,7 @@ import { card, char, cardId, CARDS, CHAR_LIST } from "../registry.ts";
 import {
   hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive,
   livingOf, heal, addShield, loseLife, rand, DK, addDelayed, registerDelayed, gainCard, extremeOf, cleanse,
-  unitsOf, revive, deadCount, sideOf, makeCard, discardWhere, takeHistory, healFlat, healExact, addShieldFlat,
+  unitsOf, revive, deadCount, sideOf, makeCard, discardWhere, takeHistory, healFlat, healExact, addShieldFlat, addDelayedHeal,
 } from "../core.ts";
 import { atkOpts } from "./common.ts";
 
@@ -190,7 +190,6 @@ card({ key: "溶壊・ドール/3", name: "人間性観察", kind: "skill", cost
 char({ key: "溶壊・ドール", name: "溶壊・ドール", attr: "祝福", hp: 79, skills: ["溶壊・ドール/1①", "溶壊・ドール/1②", "溶壊・ドール/3"],
   burst: { target: "none", play(ctx) { for (let i = 0; i < 3; i++) gainCard(ctx.g, ctx.side, cardId("液化する虚無"), ctx.self); } } });
 
-const DELAY_HEAL = registerDelayed((ctx, d) => { heal(ctx, d.targetUnit, d.value); });
 card({ key: "シレスト/2①", name: "シレスト2①", kind: "skill", cost: 2, target: "ally",
   play(ctx, a) { heal(ctx, a.target, 20); applyStatus(ctx.g, a.target, S.Taunt, 1); } });
 card({ key: "シレスト/2②", name: "シレスト2②", kind: "skill", cost: 2, target: "ally",
@@ -199,9 +198,10 @@ card({ key: "シレスト/1", name: "シレスト1", kind: "skill", cost: 1, tar
   play(ctx, a) { hit(ctx, a.target, 8, {}, 1 + deadCount(ctx.g, ctx.side)); } });
 char({ key: "シレスト", name: "シレスト", attr: "祝福", hp: 77, skills: ["シレスト/2①", "シレスト/2②", "シレスト/1"],
   burst: { target: "none", play(ctx) {
+    // v2 D4④(11:45〜11:46):倒れている味方はライフ1で復活+遅延の25回復、生きている味方は遅延の25回復だけ。2体以上でも全員。
+    // 遅延治癒の量は付いた時(復活した直後)の死闘で決まる。シレスト自身にも付ける(未確認)
     for (const u of unitsOf(ctx.side)) revive(ctx, u, 1);
-    for (const u of livingOf(ctx.g, ctx.side)) addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Heal, sourceUnit: ctx.self, targetUnit: u, effectId: DELAY_HEAL, value: 25 });
+    for (const u of livingOf(ctx.g, ctx.side)) addDelayedHeal(ctx, u, 25);
   } } });
 
-export { DELAY_HEAL };
 void sideOf; void makeCard; void frontOf; void draw;

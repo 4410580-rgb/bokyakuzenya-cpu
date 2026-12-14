@@ -5,13 +5,12 @@ import * as F from "../rules/formulas.ts";
 import {
   hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, gs, gu, ss, alive, livingOf, heal,
   healFlat, healExact, loseLife, addDelayed, registerDelayed, revive, cleanse, applyMystery, extremeOf, behind, draw,
-  fireDelayedHeals, featherSeed, unitsOf,
+  fireDelayedHeals, featherSeed, unitsOf, addDelayedHeal,
 } from "../core.ts";
 
 const enemies = (ctx: Ctx) => livingOf(ctx.g, enemySide(ctx.side));
 const allies = (ctx: Ctx) => livingOf(ctx.g, ctx.side);
 const lost = (ctx: Ctx, u = ctx.self) => gu(ctx.g, u, U.MaxHp) - gu(ctx.g, u, U.Hp);
-const DELAY_HEAL = registerDelayed((ctx, d) => { heal(ctx, d.targetUnit, d.value); });
 const DELAY_CLEANSE = registerDelayed((ctx, d) => { cleanse(ctx, ctx.g, d.targetUnit, "debuff"); });
 const DELAY_DRAW = registerDelayed((ctx, d) => { draw(ctx.g, ctx.side, d.value); });
 
@@ -49,13 +48,13 @@ char({ key: "カレン", name: "カレン", attr: "祝福", hp: 83, skills: ["�
 card({ key: "レーア/2①", name: "レーア2①", kind: "skill", cost: 2, target: "ally", text: "遅延:味方1体のデバフ解除、30回復",
   // 実機 2026-12-14:回復30(遅延治癒)→ 女王の戒律の重傷 → デバフ解除 の順。回復と解除を分けて入れる
   play(ctx, a) {
-    addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Heal, sourceUnit: ctx.self, targetUnit: a.target, effectId: DELAY_HEAL, value: 30 });
+    addDelayedHeal(ctx, a.target, 30);
     addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Other, sourceUnit: ctx.self, targetUnit: a.target, effectId: DELAY_CLEANSE, value: 0, timing: 2 });
   } });
 card({ key: "レーア/1", name: "レーア1", kind: "skill", cost: 1, target: "none", text: "行動力上限+1、狂気20",
   play(ctx) { const p = ctx.g.players[ctx.side]; p.apMax = Math.min(10, p.apMax + 1); gainMadness(ctx.g, ctx.self, 20); } });
 card({ key: "レーア/2②", name: "レーア2②", kind: "skill", cost: 2, target: "none", text: "遅延:味方全員を20回復",
-  play(ctx) { for (const u of allies(ctx)) addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Heal, sourceUnit: ctx.self, targetUnit: u, effectId: DELAY_HEAL, value: 20 }); } });
+  play(ctx) { for (const u of allies(ctx)) addDelayedHeal(ctx, u, 20); } });
 char({ key: "レーア", name: "レーア", attr: "祝福", hp: 75, skills: ["レーア/2①", "レーア/1", "レーア/2②"],
   burst: { target: "none", text: "味方の遅延治癒を全部発動、ランダムに3回18ダメージ",
     play(ctx) { fireDelayedHeals(ctx.g, ctx.side); hitRandom(ctx, 18, 3); } } });
