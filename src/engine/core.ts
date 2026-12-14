@@ -456,7 +456,7 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   }
   if (g.log) {
     const kn = ["", "麻痺", "纏着", "毒", "昏睡", "麻痺・毒", "持続(毒・出血など)", "反撃"][kind];
-    L(g, `${unitName(g, s)}→${unitName(g, t)}:${kn ? kn + "ダメージ " : "ダメージ "}${active ? note : final}${gs(g, t, S.Barrier) > 0 && active ? "(バリアで0)" : ""}`);
+    L(g, `${s >= 0 ? unitName(g, s) + "→" : kind === DK.Tick ? "" : "(使い手なし)→"}${unitName(g, t)}:${kn ? kn + "ダメージ " : "ダメージ "}${active ? note : final}${gs(g, t, S.Barrier) > 0 && active ? "(バリアで0)" : ""}`);
   }
   r.final += final;
   if (active && s >= 0 && gs(g, s, S.PrivateRestNext2x) > 0) ss(g, s, S.PrivateRestNext2x, 0);
