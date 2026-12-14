@@ -216,7 +216,8 @@ fate("星天の獣", 3, "「攻撃」+50%。狂気解放後、力+1と「攻撃�
 fate("騎士の心", 3, "スキル使用時に堅固", { onSkillAfter: (ctx, u) => applyStatus(ctx.g, u, S.Sturdy, 1) });
 fate("死を超える", 3, "狂気解放後、35回復", { afterBurst: (ctx, u) => { heal(uc(ctx, u), u, 35); } });
 fate("時を遡る時計", 1, "狂気解放後、前のターンに最後に使ったスキルを手札へ(消費-1)。複数回はさらに前へ", {
-  afterBurst: (ctx, u) => { for (const id of takeHistory(ctx.g, sideOf(u), 1, 2)) { const c = gainCard(ctx.g, sideOf(u), id, u); if (c) c.costMod -= 1; } } });
+  // 環行・ラモンナの狂気解放と同じ枠(同じ履歴を2回は拾えない。開発者 2026-12-14 22:07)
+  afterBurst: (ctx, u) => { for (const id of takeHistory(ctx.g, sideOf(u), 1, 1)) { const c = gainCard(ctx.g, sideOf(u), id, u); if (c) c.costMod -= 1; } } });
 fate("無声の宴", 3, "ターン開始時にバフの不思議な効果。敵が毎ターン初めてキーオーダーを使うと「華麗な光景」を手札へ", {
   onTurnStart: (ctx, u) => mystery(ctx.g, u, true),
   onEnemyKeyOrder: (ctx, u) => { if (ctx.g.players[sideOf(u)].enemyKeyOrdersThisTurn === 1) gainCard(ctx.g, sideOf(u), cardId("華麗な光景"), -1); } });
@@ -318,7 +319,7 @@ const rotate = (ctx: Ctx, u: number) => {
   const sk = CHAR_LIST[ctx.g.charIds[u]].skills.map(cardId);
   for (const c of ctx.g.players[sideOf(u)].hand) {
     const i = sk.indexOf(c.defId);
-    if (c.owner === u && i >= 0) c.defId = sk[(i + sk.length - 1) % sk.length]; // デッキ欄の下から上へ(3→2→1→3。実機 2026-12-14)
+    if (c.owner === u && i >= 0) c.defId = sk[(i + sk.length - 1) % sk.length]; // デッキ欄の下から上へ(欄の並び 3→2→1→3。ダフォダイルなら消費で 1→2→3→1:次元の追跡→千面重畳→魂の追撃→次元の追跡。開発者 2026-12-14 22:07)
   }
 };
 fate("昔日の花と詩", 1, "装備時と「攻撃」使用時、手札の装備者の非派生スキルが順番に他のスキルに変わる", { onEquip: rotate, onAttackAfter: (ctx, u) => rotate(ctx, u) });

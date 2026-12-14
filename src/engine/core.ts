@@ -713,7 +713,7 @@ export const packHist = (turn: number, used: number, defId: number) => (turn << 
 export const histTurn = (h: number) => h >>> 18;
 export const histUsed = (h: number) => (h >>> 16) & 3;
 export const histDef = (h: number) => h & 0xffff;
-/** 前のターン以前の履歴から、新しい順にまだ回収していないものを n 件取る(bit = 1:ラモンナ、2:時計) */
+/** 前のターン以前の履歴から、新しい順にまだ回収していないものを n 件取る(bit = 1:環行・ラモンナの狂気解放と時を遡る時計〈同じ枠。開発者 2026-12-14 22:07〉) */
 export function takeHistory(g: GameState, side: Side, n: number, bit: number): number[] {
   const h = g.players[side].skillHistory;
   const out: number[] = [];
