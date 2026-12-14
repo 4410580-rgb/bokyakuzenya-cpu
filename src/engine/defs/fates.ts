@@ -24,15 +24,18 @@ card({ key: "安息の口づけ", name: "安息の口づけ", kind: "fate", cost
     onKill: (ctx, u, victim, overkill) => {
       // 超過で後ろの敵も倒れたら、余りはさらに後ろへ続く(実機 2026-12-14 09:32)
       // 超過には装備者の倦怠がもう一度掛かる(ランク戦の録画:倦怠のヘロットの32で残り27を倒し、後ろへ3。開発者 15:4x「倦怠が二重に入る」)。
-      // 特効は二重に入らない(入れば4)。強化も同じくもう一度掛かると見る(仮・未確認)
+      // 特効は二重に入らない(入れば4)。強化ももう一度掛かる(お試し戦闘 16:43:特効3・強化の「攻撃」41 で残り33 を倒し、後ろへ 8×1.25=10)。
+      // 連鎖のたびに掛け直す(お試し戦闘 16:45:41 で残り11 → 30×1.25=38 で残り19 → 19×1.25=24 で残り20 も倒れた。1回だけなら19で残る)
       let rest = overkill, v = victim;
-      // 連鎖の2回目以降には掛け直さない(仮。Neon G0 2通目 [Q4] パターン2)
-      if (gs(ctx.g, u, S.Weaken) > 0) rest = F.ceilPct(rest, 50);
-      if (gs(ctx.g, u, S.Empower) > 0) rest = F.ceilPct(rest, 125);
+      const scale = (n: number) => {
+        if (gs(ctx.g, u, S.Weaken) > 0) n = F.ceilPct(n, 50);
+        if (gs(ctx.g, u, S.Empower) > 0) n = F.ceilPct(n, 125);
+        return n;
+      };
       while (rest > 0) {
         const b = behind(ctx.g, v);
         if (b < 0) break;
-        const r = hit({ ...ctx, self: -1, card: null, src: SourceKind.Other }, b, rest, { kind: DK.Normal });
+        const r = hit({ ...ctx, self: -1, card: null, src: SourceKind.Other }, b, scale(rest), { kind: DK.Normal });
         if (!r.kills) break;
         rest = r.overkill; v = b;
       }
