@@ -77,8 +77,6 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .st.b{background:#1d3b5c;color:#cfe6ff}.st.d{background:#5c1d27;color:#ffd5da}.st.o{background:#3b3320;color:#ffe9b0}.st.s{background:#16324a;color:var(--blue)}
 .unit.tgt::after{content:"";position:absolute;left:12px;top:56px;width:176px;height:176px;border:5px solid var(--gold);border-radius:50%;animation:ring .8s infinite alternate;pointer-events:none}
 @keyframes ring{to{box-shadow:0 0 24px var(--gold),inset 0 0 18px #f2d24b66;border-color:#fff2a0}}
-.unit.hov .fig{transform:scale(1.08)}
-.unit.hov::after{border:9px solid #fff;box-shadow:0 0 34px #fff,0 0 20px var(--gold) inset;animation:none}
 .pop{position:absolute;left:50%;top:calc(60px - var(--k,0) * 54px);transform:translateX(-50%);font-size:48px;font-weight:900;pointer-events:none;animation:up 1.3s forwards;text-shadow:0 2px 5px #000;white-space:nowrap;z-index:5}
 .pop.draw{color:#e8f4ff;font-size:40px;text-shadow:0 0 12px #6fb8ff,0 2px 5px #000}
 .pop.dmg{color:var(--red)}.pop.heal{color:var(--grn)}.pop.sh{color:var(--blue)}.pop.md{color:var(--gold)}.pop.ko{color:#fff}
@@ -105,7 +103,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .card.sel{top:-30px;box-shadow:0 0 30px #7fe3da;border-color:#e9fffc;z-index:9}
 .card.drag{opacity:.25}
 .card.lock{border-color:#ff8fb0;box-shadow:none}
-.card.lock::after{content:"";position:absolute;inset:0 0 46% 0;pointer-events:none;background:linear-gradient(28deg,#0000 calc(50% - 7px),#ff8fb5 calc(50% - 7px) calc(50% - 3px),#0000 calc(50% - 3px) calc(50% + 3px),#ff8fb5 calc(50% + 3px) calc(50% + 7px),#0000 calc(50% + 7px)),linear-gradient(-28deg,#0000 calc(50% - 7px),#ff8fb5 calc(50% - 7px) calc(50% - 3px),#0000 calc(50% - 3px) calc(50% + 3px),#ff8fb5 calc(50% + 3px) calc(50% + 7px),#0000 calc(50% + 7px));filter:drop-shadow(0 0 4px #ff6f9a)} /* 上半分に斜めの鎖2本(実機と同じく効果文は読める) */
+.card.lock::after{content:"";position:absolute;inset:0 0 46% 0;pointer-events:none;background:linear-gradient(-16deg,#0000 28%,#ff8fb5 28% 32%,#0000 32% 36%,#ff8fb5 36% 40%,#0000 40% 60%,#ff8fb5 60% 64%,#0000 64% 68%,#ff8fb5 68% 72%,#0000 72%);filter:drop-shadow(0 0 4px #ff6f9a)} /* 上半分に右上がりの平行の鎖2本(実機と同じく効果文は読める) */
 .card.new{animation:deal .45s ease-out}
 @keyframes deal{from{translate:0 280px;opacity:0}}
 .card .top{height:62px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#101213;flex:none}
@@ -116,7 +114,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .card .tag{position:absolute;right:6px;top:6px;font-size:20px;background:#000b;padding:0 6px;border-radius:4px}
 .card .tx{flex:1;padding:6px 12px;font-size:22px;line-height:1.3;background:#101213}
 #float{position:absolute;z-index:30;pointer-events:none}
-#tip{position:absolute;z-index:46;width:460px;max-height:700px;overflow:hidden;background:#0d1416f2;border:2px solid #5a6462;border-radius:8px;padding:14px 18px;pointer-events:none;font-size:24px;line-height:1.45}
+#tip{position:absolute;z-index:46;width:410px;max-height:700px;overflow:hidden;background:#0d1416f2;border:2px solid #5a6462;border-radius:8px;padding:14px 18px;pointer-events:none;font-size:24px;line-height:1.45}
 #tip h4{margin:0 0 8px;font-size:24px;color:var(--dim)}
 #tip p{margin:0 0 10px}
 #tip b{display:block;font-size:26px}
@@ -127,6 +125,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 #float.big .card .pic{height:180px}#float.big .card .tx{font-size:30px}
 #float.drag .card{transform:scale(.85);transform-origin:50% 100%}
 #float.ready .card{border-color:var(--gold);box-shadow:0 0 40px var(--gold)}
+#float.fixed .card{border-color:#e9fffc;box-shadow:0 0 36px #7fe3da}
 </style>
 <div id="ap" class="mc"></div>
 <div class="av" id="meAv"></div>
@@ -159,14 +158,14 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 /* 山札から選ぶ等のモーダル(実機と同じ配置:題・3枚・確認・カードを隠す) */
 #pick.pk{display:block;background:#0b1113f0}
 #pick.pk h3{position:absolute;left:0;right:0;top:62px;text-align:center;font-size:40px}
-#pick.pk .pkrow{position:absolute;left:0;right:0;top:170px;display:flex;flex-wrap:wrap;justify-content:center;gap:66px}
+#pick.pk .pkrow{position:absolute;left:0;right:0;top:190px;bottom:140px;overflow-y:auto;touch-action:pan-y;padding:16px 0;display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:48px 66px}
 #pick.pk .card{position:relative;top:0;width:300px;height:460px;transform:none;box-shadow:none;border-color:#8d877c}
 #pick.pk .card .top{height:72px}#pick.pk .card .nm{font-size:32px}#pick.pk .card .cost{font-size:52px}
 #pick.pk .card .pic{height:170px}#pick.pk .card .tx{font-size:26px}
 #pick.pk .card.on{border-color:#ffe08a;box-shadow:0 0 30px #ffd76a}
 #pickOk{position:absolute;left:793px;top:975px;width:290px;height:74px;padding:0;font-size:34px;border-radius:8px;background:#28506a;border-color:#7fb4d8}
 #pickOk:disabled{background:#1a1f20;border-color:#4a5250;opacity:1;color:#77807e}
-#pickHide{position:absolute;left:1660px;top:670px;width:200px;text-align:center;font-size:26px}
+#pickHide{position:absolute;left:1660px;top:785px;width:200px;text-align:center;font-size:26px}
 #pickHide i{display:block;margin:6px auto 0;width:90px;height:44px;border:2px solid #9c958a;border-radius:50%/60%;background:radial-gradient(circle,#e8e1d6 0 9px,#33403f 10px 16px,#0000 17px)}
 #pick.pk.hid{background:transparent;pointer-events:none}
 #pick.pk.hid > :not(#pickHide){visibility:hidden}
