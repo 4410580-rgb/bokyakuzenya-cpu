@@ -1,5 +1,6 @@
 // 手組みの評価関数(Neon E0 3往復目 [Q3] の初期の重み)。重みは学習で差し替えられるよう外に出す
 import { gu, gs, alive, unitsOf, enemySide, CHAR_LIST, U, S, DelayedKind, type GameState, type Side } from "../engine/index.ts";
+import { tauntFeatures } from "./taunt.ts";
 
 export interface EvalWeights {
   alive: number;
@@ -17,6 +18,9 @@ export interface EvalWeights {
   delayedHeal: number;
   delayedMadness: number;
   burstThreat: number;
+  tauntHold: number; // 手札の挑発のカード1枚あたり(取っておく値打ち)
+  tauntActiveBig: number; // 付いている挑発×単体の狂気解放が撃てる敵
+  tauntActiveSmall: number; // 付いている挑発×単体のスキル
   win: number;
 }
 
@@ -30,7 +34,7 @@ export const DEFAULT_WEIGHTS: EvalWeights = {
   madnessPer: 0.3,
   fate: 22,
   st: {
-    [S.SpecialEff]: 18, [S.Strength]: 12, [S.Growth]: 1.2, [S.Charge]: 10, [S.Sturdy]: 12, [S.Taunt]: 6, [S.Counter]: 1.5,
+    [S.SpecialEff]: 18, [S.Strength]: 12, [S.Growth]: 1.2, [S.Charge]: 10, [S.Sturdy]: 12, [S.Taunt]: 0, [S.Counter]: 1.5,
     [S.Empower]: 8, [S.TempSpecialEff]: 6,
     [S.Coma]: -25, [S.BlissfulSleep]: -15, [S.Grief]: -12, [S.Vulnerable]: -10, [S.Void]: -10, [S.Entangle]: -10,
     [S.WeakPoint]: -10, [S.Slow]: -8, [S.Paralyze]: -8, [S.SpecialEffDown]: -15, [S.ApBorrow]: -10, [S.Poison]: -2.5,
@@ -42,6 +46,9 @@ export const DEFAULT_WEIGHTS: EvalWeights = {
   delayedHeal: 0.5,
   delayedMadness: 0.2,
   burstThreat: 20,
+  tauntHold: 5,
+  tauntActiveBig: 10,
+  tauntActiveSmall: 2,
   win: 100000,
 };
 
@@ -72,6 +79,8 @@ function sideScore(g: GameState, side: Side, w: EvalWeights, keys: number[], val
     for (const k of keys) { const n = gs(g, u, k); if (n) v += n * vals[k]; }
   }
   const p = g.players[side];
+  const [th, tb, ts] = tauntFeatures(g, side);
+  v += w.tauntHold * th + w.tauntActiveBig * tb + w.tauntActiveSmall * ts;
   v += w.apMax * p.apMax + w.hand * Math.min(p.hand.length, w.handCap);
   for (const d of g.delayed) {
     if (d.side !== side) continue;

@@ -18,7 +18,7 @@ card({ key: "ニムフィーア/4", name: "毒の蔓延", kind: "skill", cost: 4
   play(ctx) { hitAllEnemies(ctx, 6, { kind: DK.Poison }); } });
 char({ key: "ニムフィーア", name: "ニムフィーア", attr: "凶星", hp: 84, skills: ["ニムフィーア/3", "ニムフィーア/2", "ニムフィーア/4"],
   burst: { target: "none", text: "敵全員に10ダメージ、その毒を2倍",
-    play(ctx) { for (const t of enemies(ctx)) { hit(ctx, t, 10); const p = gs(ctx.g, t, S.Poison); if (p > 0) applyStatus(ctx.g, t, S.Poison, p); } } } });
+    play(ctx) { for (const t of enemies(ctx)) { hit(ctx, t, 10); const p = gs(ctx.g, t, S.Poison); if (p > 0) applyStatus(ctx.g, t, S.Poison, p, true); } } } }); // 毒を2倍:軟化などは掛けない(Neon G0 2通目)
 
 // ---- ユウハシュ ----
 card({ key: "沸き上がる血", name: "沸き上がる血", kind: "skill", derived: true, cost: 1, prepare: 1, target: "none", text: "ランダムに3回3ダメージ、狂気10。準備1",

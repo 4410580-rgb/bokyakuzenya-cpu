@@ -248,8 +248,8 @@ export interface FateHooks {
   onAttackBefore?: (ctx: Ctx, unit: number, target: number) => void;
   /** 「攻撃」(として扱う物も含む)が1体に当たる直前。全体・多段・貫通先にも1回ずつ(臨界点) */
   onAttackHitBefore?: (ctx: Ctx, unit: number, target: number) => void;
-  /** dealt = その「攻撃」で与えた量の合計、hits = 当てた体数 */
-  onAttackAfter?: (ctx: Ctx, unit: number, target: number, dealt: number, hits: number) => void;
+  /** dealt = その「攻撃」で与えた量の合計、hits = 当てた体数、final = 計算後のダメージの合計(バリアで止まった分も含む) */
+  onAttackAfter?: (ctx: Ctx, unit: number, target: number, dealt: number, hits: number, final: number) => void;
   onAllyAttack?: (ctx: Ctx, owner: number, actor: number) => void;
   onSkillAfter?: (ctx: Ctx, unit: number, card: CardInst) => void;
   onEnemySkill?: (ctx: Ctx, owner: number, card: CardInst) => void;

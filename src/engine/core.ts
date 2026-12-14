@@ -232,7 +232,8 @@ export function targetsFor(g: GameState, side: Side, self: number, spec: TargetS
 }
 
 // ---------- 状態の付与・解除 ----------
-export function applyStatus(g: GameState, u: number, s: S, n: number) {
+/** raw:毒・出血の点数に受ける側の軟化などを掛けない(ダメージから付く毒は、掛かった後の数で来る) */
+export function applyStatus(g: GameState, u: number, s: S, n: number, raw = false) {
   if (!alive(g, u) || n === 0) return;
   const m = STATUS[s];
   if (m.opposite !== undefined && gs(g, u, m.opposite) > 0) {
@@ -240,7 +241,7 @@ export function applyStatus(g: GameState, u: number, s: S, n: number) {
     L(g, `${unitName(g, u)}:${statusName(s)}と${statusName(m.opposite)}が相殺して両方消えた`);
     return;
   }
-  if (s === S.Bleed || s === S.Poison) n = F.dotPoints(n, gs(g, u, S.Vulnerable) > 0, gs(g, u, S.WeakPoint) > 0, gs(g, u, S.Sturdy) > 0);
+  if ((s === S.Bleed || s === S.Poison) && !raw) n = F.dotPoints(n, gs(g, u, S.Vulnerable) > 0, gs(g, u, S.WeakPoint) > 0, gs(g, u, S.Sturdy) > 0);
   let v = gs(g, u, s) + n;
   if (s === S.Barrier) v = Math.min(v, Math.max(gs(g, u, S.Barrier), F.barrierCap(gs(g, u, S.DeathMatch))));
   else if (m.max > 0) v = Math.min(v, m.max);
@@ -378,6 +379,7 @@ export interface DmgOpts {
   flat?: number;
   mulPct?: number;
   preScaled?: boolean; // 攻撃側の倍率は掛け済み(キャラの均等ダメージ。splitDamage)
+  noEff?: boolean; // 使い手の特効・特効減少を掛けない(力・強化・倦怠は掛ける。腐朽の贈り物)
 }
 
 export interface DmgResult {
@@ -418,9 +420,9 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
     const fx: F.DamageFactors = {
       base: b + (o.flat ?? 0),
       strength: s >= 0 ? gs(g, s, S.Strength) : 0,
-      effPts: effPtsOf(g, s),
+      effPts: o.noEff ? 0 : effPtsOf(g, s),
       upPct: upPctOf(ctx, s),
-      downEffPts: s >= 0 ? gs(g, s, S.SpecialEffDown) : 0,
+      downEffPts: s >= 0 && !o.noEff ? gs(g, s, S.SpecialEffDown) : 0,
       empower: s >= 0 && gs(g, s, S.Empower) > 0,
       weaken: s >= 0 && gs(g, s, S.Weaken) > 0,
       chargePts: isAtk && s >= 0 ? gs(g, s, S.Charge) : 0,
@@ -465,10 +467,10 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   const madGain = final > 0 ? (fateOf(g, t)?.madnessOnLoseLifeMul ?? 1) * F.madnessFromDamage(final, gu(g, t, U.MaxHp)) : 0;
 
   // バリア:アクティブダメージを相殺
+  if (ctx.src & SourceKind.Attack && s >= 0 && active) atkAcc.final += final;
   if (active && gs(g, t, S.Barrier) > 0) {
     ss(g, t, S.Barrier, gs(g, t, S.Barrier) - 1);
-    if (!F.BARRIER_BLOCKS_STATUS) applySideStatus(ctx, t, kind, b, applyComa); // 付与は止まらない(ユーザー確認)
-    else if (kind === DK.Poison || kind === DK.ParalyzePoison) applyStatus(g, t, S.Poison, b);
+    applySideStatus(ctx, t, kind, final, applyComa); // 付与は止まらない(ユーザー確認)。毒の点数は止まる前のダメージの数(仮・未確認)
     gainMadness(g, t, madGain);
     onActiveHit(ctx, t, s); // バリアで0でも反撃などは起きる(実機 2026-12-14 B2③)。キーオーダー(使い手 -1)でも起きる
     return;
@@ -490,15 +492,16 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   if (lost > 0) fateOf(g, t)?.onLoseLife?.(ctx, t, lost);
   const overkill = rest - lost;
 
-  // 倒れたら先に死亡処理(倒れた一撃では反撃しない:ユーザー確認。状態・狂気も起こさない)
+  // 倒れる一撃でも受けた側の狂気は入る(開発者 2026-12-14 15:4x・ランク戦の録画:死んだ自1 の狂気 52→67)。死亡で狂気は消えない
+  gainMadness(g, t, madGain);
+  // 倒れたら先に死亡処理(倒れた一撃では反撃しない:ユーザー確認。状態も起こさない)
   if (gu(g, t, U.Hp) <= 0 && tryDie(ctx, t, s)) {
     r.kills++;
     r.overkill += overkill;
     if (s >= 0 && alive(g, s)) fateActive(g, s)?.fate?.onKill?.(ctx, s, t, overkill);
     return;
   }
-  applySideStatus(ctx, t, kind, b, applyComa);
-  gainMadness(g, t, madGain);
+  applySideStatus(ctx, t, kind, active ? final : b, applyComa);
   if (active && final > 0) {
     if (gs(g, t, S.LilyPainMadness) > 0) gainMadness(g, t, 20);
     ss(g, t, S.WeakPoint, 0);
@@ -510,13 +513,14 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   }
 }
 /** いま処理中の「攻撃」で与えた量(運命の札の onAttackAfter 用) */
-const atkAcc = { dealt: 0, hits: 0 };
+const atkAcc = { dealt: 0, hits: 0, final: 0 };
 
-function applySideStatus(ctx: Ctx, t: number, kind: DK, b: number, applyComa: boolean) {
+/** n:アクティブなら最終ダメージ(毒の点数はダメージと同じ数。開発者 2026-12-14 15:4x:海洋毒素 8×迫る太陽 → 10ダメージ・毒10、軟化の相手には毒の蔓延 6 → 8・毒8) */
+function applySideStatus(ctx: Ctx, t: number, kind: DK, n: number, applyComa: boolean) {
   const g = ctx.g;
   if (!alive(g, t)) return;
   if (kind === DK.Paralyze || kind === DK.ParalyzePoison) paralyze(ctx, t);
-  if (kind === DK.Poison || kind === DK.ParalyzePoison) applyStatus(g, t, S.Poison, b);
+  if (kind === DK.Poison || kind === DK.ParalyzePoison) applyStatus(g, t, S.Poison, n, true);
   if (kind === DK.Entangle) { applyStatus(g, t, S.Entangle, 1); ss(g, t, S.FateDisabledThisTurn, 1); }
   if (kind === DK.Coma && applyComa) { ss(g, t, S.Coma, 1); ss(g, t, S.ComaResist, 1); }
 }
@@ -1066,7 +1070,7 @@ function playCardInner(g: GameState, idx: number, args: PlayArgs) {
   const isAtk = d.kind === "attack" || d.asAttack;
   if (isAtk && self >= 0) {
     fateOf(g, self)?.onAttackBefore?.(ctx, self, args.target);
-    atkAcc.dealt = 0; atkAcc.hits = 0;
+    atkAcc.dealt = 0; atkAcc.hits = 0; atkAcc.final = 0;
   }
   if (d.kind === "fate") {
     equipFate(ctx, c, args.target, cost);
@@ -1077,7 +1081,7 @@ function playCardInner(g: GameState, idx: number, args: PlayArgs) {
   }
   const ep = g.players[enemySide(side)];
   if (isAtk && self >= 0 && alive(g, self)) {
-    fateOf(g, self)?.onAttackAfter?.(ctx, self, args.target, atkAcc.dealt, atkAcc.hits);
+    fateOf(g, self)?.onAttackAfter?.(ctx, self, args.target, atkAcc.dealt, atkAcc.hits, atkAcc.final);
     eachFate(g, side, (h, owner) => h.onAllyAttack?.(ctx, owner, self));
   }
   if (d.kind === "skill") {
@@ -1112,7 +1116,14 @@ function playCardInner(g: GameState, idx: number, args: PlayArgs) {
   for (const h of p.hand) if (CARDS[h.defId].phantom || h.flags & CardFlag.Phantom) h.phantomDisc++;
   let back = false;
   if (d.phantom || c.flags & CardFlag.Phantom) { c.costMod += 1; c.phantomDisc = 0; back = true; }
-  if (d.uses) { c.usesLeft--; if (c.usesLeft > 0) back = true; }
+  if (d.uses) {
+    c.usesLeft--;
+    if (c.usesLeft > 0) {
+      back = true;
+      // 準備・効果で下がった消費は、使って戻ると元に戻る(開発者 2026-12-14 15:4x・録画:聖なる骨肉は2回とも消費2で戻った)。幻影の+1は残す
+      if (!(d.phantom || c.flags & CardFlag.Phantom)) c.costMod = 0;
+    }
+  }
   if (back && CARDS[c.origDefId].key === "春の詩集") {
     // 春の詩集:献詩の後は相手の手札へ移る(開発者 2026-12-14)
     const op = enemySide(side);
@@ -1227,11 +1238,8 @@ function startTurn(g: GameState) {
   }
   L(g, `===== ${side === 0 ? "A" : "B"} のターン開始(通算${g.turn}・ラウンド${g.round}・${side === 0 ? "A" : "B"}の${p.turnsTaken}ターン目・行動力上限${p.apMax})`);
   if (side === g.firstSide && (g.round === 8 || g.round === 9)) L(g, `全員に死闘+1(${g.round === 8 ? 1 : 2})`);
-  // 「前ターン開始時」=自分の1つ前のターンの開始時(開発者 2026-12-14 C4)。自分のターンの開始時だけ記録を回す
-  for (const u of unitsOf(side)) {
-    su(g, u, U.PrevTurnHp, gu(g, u, U.CurTurnHp)); su(g, u, U.PrevTurnShield, gu(g, u, U.CurTurnShield));
-    su(g, u, U.CurTurnHp, gu(g, u, U.Hp)); su(g, u, U.CurTurnShield, gu(g, u, U.Shield));
-  }
+  // シールドは持ち主のターン開始で消える(開発者 2026-12-14 15:4x・ランク戦の録画:自1 の残り5 がターン6 の開始で消えた)
+  for (const u of unitsOf(side)) su(g, u, U.Shield, 0);
   const mine = unitsOf(side);
   let borrow = 0;
   for (const u of mine) {
@@ -1271,6 +1279,12 @@ function startTurn(g: GameState) {
   }
   fireDelayed(g, side, 2);
   if (g.winner !== -1) return;
+  // 「前ターン開始時」=自分の1つ前のターンの開始時(開発者 2026-12-14 C4)。自分のターンの開始時だけ記録を回す。
+  // 記録はターン開始の処理(シールドが消える・活性の復活・遅延治癒・運命の札)が全部終わった後の盤面(Neon G0 2通目 [Q2] 案1。実機の確かめは未)
+  for (const u of unitsOf(side)) {
+    su(g, u, U.PrevTurnHp, gu(g, u, U.CurTurnHp)); su(g, u, U.PrevTurnShield, gu(g, u, U.CurTurnShield));
+    su(g, u, U.CurTurnHp, gu(g, u, U.Hp)); su(g, u, U.CurTurnShield, gu(g, u, U.Shield));
+  }
   for (const h of p.hand.slice()) {
     const od = CARDS[h.origDefId];
     if (od.retain && od.retainTurnStart) od.retainTurnStart({ ...ctx, self: h.owner }, h);
@@ -1293,6 +1307,13 @@ function endTurn(g: GameState) {
     if (g.winner !== -1) return;
   }
   for (const u of mine) {
+    // カエクスの狂気解放:使い切らなかった1回につき12回復(回復は毒・出血より先。C2②)
+    const k = gs(g, u, S.KaexSkillLeft);
+    if (k > 0 && alive(g, u)) heal({ ...ctx, self: u }, u, 12 * k);
+  }
+  // 狂気+10 は毒・出血より先(開発者 10:27 C2②「毒・出血がいちばん最後」・ランク戦の録画:毒で倒れた相1 の狂気 0→16=10+6)
+  for (const u of mine) if (alive(g, u)) gainMadness(g, u, F.TURN_END_MADNESS);
+  for (const u of mine) {
     if (!alive(g, u)) continue;
     const po = gs(g, u, S.Poison);
     if (po > 0) tickDamage(ctx, u, po);
@@ -1300,16 +1321,9 @@ function endTurn(g: GameState) {
     if (bl > 0 && alive(g, u)) { ss(g, u, S.Bleed, 0); tickDamage(ctx, u, bl); }
     if (g.winner !== -1) return;
   }
-  for (const u of mine) {
-    // カエクスの狂気解放:使い切らなかった1回につき12回復
-    const k = gs(g, u, S.KaexSkillLeft);
-    if (k > 0 && alive(g, u)) heal({ ...ctx, self: u }, u, 12 * k);
-  }
-  for (const u of mine) if (alive(g, u)) gainMadness(g, u, F.TURN_END_MADNESS);
   for (const u of unitsOf(enemySide(side))) ss(g, u, S.TaisBloodGuide, 0); // 聖血の導き:「このターン中」
   for (const u of mine) if (gs(g, u, S.CruelBowDiscard) > 0) discardWhere(ctx, side, (c) => c.owner === u); // 残忍なる一礼
   for (const u of mine) {
-    if (gs(g, u, S.FullParalyze) > 0 && gs(g, u, S.Paralyze) === 0) ss(g, u, S.FullParalyze, 0);
     for (const s of EXPIRE_AT_END) ss(g, u, s as S, 0);
     const sl = gs(g, u, S.BlissfulSleep);
     if (sl > 0) { ss(g, u, S.BlissfulSleep, sl - 1); if (sl - 1 === 0) applyStatus(g, u, S.SpecialEff, 5); }
