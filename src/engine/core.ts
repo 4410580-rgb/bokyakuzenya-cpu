@@ -469,8 +469,7 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   if (ctx.src & SourceKind.Attack && s >= 0 && active) atkAcc.final += final;
   if (active && gs(g, t, S.Barrier) > 0) {
     ss(g, t, S.Barrier, gs(g, t, S.Barrier) - 1);
-    if (!F.BARRIER_BLOCKS_STATUS) applySideStatus(ctx, t, kind, active ? final : b, applyComa); // 付与は止まらない(ユーザー確認)
-    else if (kind === DK.Poison || kind === DK.ParalyzePoison) applyStatus(g, t, S.Poison, b);
+    applySideStatus(ctx, t, kind, final, applyComa); // 付与は止まらない(ユーザー確認)。毒の点数は止まる前のダメージの数(仮・未確認)
     gainMadness(g, t, madGain);
     onActiveHit(ctx, t, s); // バリアで0でも反撃などは起きる(実機 2026-12-14 B2③)。キーオーダー(使い手 -1)でも起きる
     return;
@@ -493,17 +492,15 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   const overkill = rest - lost;
 
   // 倒れる一撃でも受けた側の狂気は入る(開発者 2026-12-14 15:4x・ランク戦の録画:死んだ自1 の狂気 52→67)。死亡で狂気は消えない
-  const dying = gu(g, t, U.Hp) <= 0;
-  if (dying) gainMadness(g, t, madGain);
+  gainMadness(g, t, madGain);
   // 倒れたら先に死亡処理(倒れた一撃では反撃しない:ユーザー確認。状態も起こさない)
-  if (dying && tryDie(ctx, t, s)) {
+  if (gu(g, t, U.Hp) <= 0 && tryDie(ctx, t, s)) {
     r.kills++;
     r.overkill += overkill;
     if (s >= 0 && alive(g, s)) fateActive(g, s)?.fate?.onKill?.(ctx, s, t, overkill);
     return;
   }
   applySideStatus(ctx, t, kind, active ? final : b, applyComa);
-  if (!dying) gainMadness(g, t, madGain); // 極夜と暁で抵抗した時は上で入れた
   if (active && final > 0) {
     if (gs(g, t, S.LilyPainMadness) > 0) gainMadness(g, t, 20);
     ss(g, t, S.WeakPoint, 0);
@@ -1240,13 +1237,8 @@ function startTurn(g: GameState) {
   }
   L(g, `===== ${side === 0 ? "A" : "B"} のターン開始(通算${g.turn}・ラウンド${g.round}・${side === 0 ? "A" : "B"}の${p.turnsTaken}ターン目・行動力上限${p.apMax})`);
   if (side === g.firstSide && (g.round === 8 || g.round === 9)) L(g, `全員に死闘+1(${g.round === 8 ? 1 : 2})`);
-  // シールドは持ち主のターン開始で消える(開発者 2026-12-14 15:4x・ランク戦の録画:自1 の残り5 がターン6 の開始で消えた)。記録を回す前に消す
+  // シールドは持ち主のターン開始で消える(開発者 2026-12-14 15:4x・ランク戦の録画:自1 の残り5 がターン6 の開始で消えた)
   for (const u of unitsOf(side)) su(g, u, U.Shield, 0);
-  // 「前ターン開始時」=自分の1つ前のターンの開始時(開発者 2026-12-14 C4)。自分のターンの開始時だけ記録を回す
-  for (const u of unitsOf(side)) {
-    su(g, u, U.PrevTurnHp, gu(g, u, U.CurTurnHp)); su(g, u, U.PrevTurnShield, gu(g, u, U.CurTurnShield));
-    su(g, u, U.CurTurnHp, gu(g, u, U.Hp)); su(g, u, U.CurTurnShield, gu(g, u, U.Shield));
-  }
   const mine = unitsOf(side);
   let borrow = 0;
   for (const u of mine) {
@@ -1286,6 +1278,12 @@ function startTurn(g: GameState) {
   }
   fireDelayed(g, side, 2);
   if (g.winner !== -1) return;
+  // 「前ターン開始時」=自分の1つ前のターンの開始時(開発者 2026-12-14 C4)。自分のターンの開始時だけ記録を回す。
+  // 記録はターン開始の処理(シールドが消える・活性の復活・遅延治癒・運命の札)が全部終わった後の盤面(Neon G0 2通目 [Q2] 案1。実機の確かめは未)
+  for (const u of unitsOf(side)) {
+    su(g, u, U.PrevTurnHp, gu(g, u, U.CurTurnHp)); su(g, u, U.PrevTurnShield, gu(g, u, U.CurTurnShield));
+    su(g, u, U.CurTurnHp, gu(g, u, U.Hp)); su(g, u, U.CurTurnShield, gu(g, u, U.Shield));
+  }
   for (const h of p.hand.slice()) {
     const od = CARDS[h.origDefId];
     if (od.retain && od.retainTurnStart) od.retainTurnStart({ ...ctx, self: h.owner }, h);
@@ -1307,6 +1305,11 @@ function endTurn(g: GameState) {
     if (gs(g, u, S.RotanBuff) === 1) applyStatus(g, u, S.Barrier, 1);
     if (g.winner !== -1) return;
   }
+  for (const u of mine) {
+    // カエクスの狂気解放:使い切らなかった1回につき12回復(回復は毒・出血より先。C2②)
+    const k = gs(g, u, S.KaexSkillLeft);
+    if (k > 0 && alive(g, u)) heal({ ...ctx, self: u }, u, 12 * k);
+  }
   // 狂気+10 は毒・出血より先(開発者 10:27 C2②「毒・出血がいちばん最後」・ランク戦の録画:毒で倒れた相1 の狂気 0→16=10+6)
   for (const u of mine) if (alive(g, u)) gainMadness(g, u, F.TURN_END_MADNESS);
   for (const u of mine) {
@@ -1316,11 +1319,6 @@ function endTurn(g: GameState) {
     const bl = gs(g, u, S.Bleed);
     if (bl > 0 && alive(g, u)) { ss(g, u, S.Bleed, 0); tickDamage(ctx, u, bl); }
     if (g.winner !== -1) return;
-  }
-  for (const u of mine) {
-    // カエクスの狂気解放:使い切らなかった1回につき12回復
-    const k = gs(g, u, S.KaexSkillLeft);
-    if (k > 0 && alive(g, u)) heal({ ...ctx, self: u }, u, 12 * k);
   }
   for (const u of unitsOf(enemySide(side))) ss(g, u, S.TaisBloodGuide, 0); // 聖血の導き:「このターン中」
   for (const u of mine) if (gs(g, u, S.CruelBowDiscard) > 0) discardWhere(ctx, side, (c) => c.owner === u); // 残忍なる一礼

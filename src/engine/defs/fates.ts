@@ -6,6 +6,7 @@ import {
   enemySide, sideOf, rand, DK, DELAY_REVIVE_ID,
 } from "../core.ts";
 import { DELAY_RANDOM_KO } from "./common.ts";
+import * as F from "../rules/formulas.ts";
 
 const ASB = SourceKind.Attack | SourceKind.Skill | SourceKind.Burst;
 
@@ -25,8 +26,9 @@ card({ key: "安息の口づけ", name: "安息の口づけ", kind: "fate", cost
       // 超過には装備者の倦怠がもう一度掛かる(ランク戦の録画:倦怠のヘロットの32で残り27を倒し、後ろへ3。開発者 15:4x「倦怠が二重に入る」)。
       // 特効は二重に入らない(入れば4)。強化も同じくもう一度掛かると見る(仮・未確認)
       let rest = overkill, v = victim;
-      if (gs(ctx.g, u, S.Weaken) > 0) rest = Math.ceil(rest * 0.5 - 1e-7);
-      if (gs(ctx.g, u, S.Empower) > 0) rest = Math.ceil(rest * 1.25 - 1e-7);
+      // 連鎖の2回目以降には掛け直さない(仮。Neon G0 2通目 [Q4] パターン2)
+      if (gs(ctx.g, u, S.Weaken) > 0) rest = F.ceilPct(rest, 50);
+      if (gs(ctx.g, u, S.Empower) > 0) rest = F.ceilPct(rest, 125);
       while (rest > 0) {
         const b = behind(ctx.g, v);
         if (b < 0) break;
