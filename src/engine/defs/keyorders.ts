@@ -54,7 +54,8 @@ KO("回帰の扉を越え", "味方全員のライフとシールドを前のタ
   const g = ctx.g;
   // 死んでいる味方も、前のターン開始時に生きていれば戻る(ランク戦の録画 0072:自1 がライフ71で復活・山札+5)。
   // 前のターン開始時にも死んでいた味方は戻らない(開発者 2026-12-14 15:4x)。狂気は死ぬ前のままを半分にする
-  for (const u of unitsOf(ctx.side)) if (!alive(g, u) && gu(g, u, U.PrevTurnHp) > 0) revive(ctx, u, gu(g, u, U.PrevTurnHp));
+  // 戻った味方の最大ライフは、死ぬ前の最大ライフ−20(お試し戦闘 16:50:夢遊の異界で130の猫 → 110。初めの値には戻らない)
+  for (const u of unitsOf(ctx.side)) if (!alive(g, u) && gu(g, u, U.PrevTurnHp) > 0) { const mx = gu(g, u, U.MaxHp); if (revive(ctx, u, gu(g, u, U.PrevTurnHp))) su(g, u, U.MaxHp, mx); }
   for (const u of allies(ctx)) {
     su(g, u, U.MaxHp, Math.max(1, gu(g, u, U.MaxHp) - 20));
     su(g, u, U.Hp, Math.max(1, Math.min(gu(g, u, U.MaxHp), gu(g, u, U.PrevTurnHp))));

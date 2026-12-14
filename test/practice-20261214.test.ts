@@ -42,3 +42,17 @@ test("安息の口づけの超過:強化は連鎖のたびに掛かる・特効�
   assert.deepEqual(run(false, [8, 38, 27, 74]), [0, 33, 27, 74]); // 13 で残り8 → 後ろへ5
   assert.deepEqual(run(true, [11, 19, 20, 70]).slice(0, 3), [0, 0, 0]); // 41 → 38 → 24 で3体とも倒れる
 });
+
+test("回帰の扉を越え:戻った味方の最大ライフは死ぬ前の最大ライフ−20(お試し戦闘 16:50)", () => {
+  const g = newGame([POISON_DECK, POISON_DECK], 7, 0);
+  step(g, pack(AK.Mulligan, 0)); step(g, pack(AK.Mulligan, 0));
+  const A = 1;
+  su(g, A, U.MaxHp, 130); su(g, A, U.Hp, 100); su(g, A, U.PrevTurnHp, 100);
+  su(g, A, U.Alive, 0); su(g, A, U.Hp, 0); // 死んだ(最大ライフは130のまま)
+  const p = g.players[0];
+  p.hand = [makeCard(g, cardId("回帰の扉を越え"), -1)];
+  step(g, pack(AK.PlayCard, 0));
+  assert.equal(gu(g, A, U.Alive), 1);
+  assert.equal(gu(g, A, U.MaxHp), 110);
+  assert.equal(gu(g, A, U.Hp), 100);
+});
