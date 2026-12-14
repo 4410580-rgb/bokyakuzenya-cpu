@@ -13,7 +13,10 @@ const iters = Number(process.argv[3] ?? 400);
 const oi = process.argv.indexOf("--out");
 const out = oi > 0 ? process.argv[oi + 1] : "data/timeline.json";
 
-const teams = [POISON_DECK, PROTO_TEAMS[seed % PROTO_TEAMS.length]];
+// --vs ranked1:ランク戦(2026-12-14)の相手プレイヤーBの編成
+const FURANESU = { chars: ["サンガー", "ニムフィーア", "ヘロット", "オルラ"], keyOrders: ["純白の出会い", "新世界に捧ぐ"], fates: ["切断と危害", "迫る太陽", "安息の口づけ", "暴風雨の中で"] };
+const vi = process.argv.indexOf("--vs");
+const teams = [POISON_DECK, vi > 0 && process.argv[vi + 1] === "ranked1" ? FURANESU : PROTO_TEAMS[seed % PROTO_TEAMS.length]];
 const g = newGame([teams[0], teams[1]], seed);
 g.log = [];
 
