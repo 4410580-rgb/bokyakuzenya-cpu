@@ -64,7 +64,7 @@ export function determinize(truth: GameState, viewer: Side, seed: number, opts: 
     const seen = new Set(opp.revealed);
     for (const c of pinned) seen.add(c.origDefId);
     const freeKO = keyOrderIds().filter((id) => !CARDS[id].derived && !seen.has(id));
-    const freeFate = fateIds().filter((id) => !CARDS[id].unplayable && !seen.has(id));
+    const freeFate = fateIds().filter((id) => !CARDS[id].derived && !seen.has(id)); // 魂の誕生(打てない・持っていると変わる)もデッキに入る札なので候補に入れる
     for (let i = 0; i < pool.length; i++) {
       const d = CARDS[pool[i].origDefId];
       if (d.derived || (d.kind !== "keyOrder" && d.kind !== "fate")) continue;
