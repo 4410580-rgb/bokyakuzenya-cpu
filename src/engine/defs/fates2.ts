@@ -39,8 +39,10 @@ function bestCostSkill(g: GameState, side: 0 | 1, owner: number, highest = true)
   return h.reduce((a, b) => ((effCost(g, side, b) > effCost(g, side, a)) === highest ? b : a));
 }
 
+// 腐朽の贈り物だけ扱いが別(開発者 2026-12-14 16:42「入学の日と別枠」):装備者の力・強化は乗り、特効減少は乗らない
+// (お試し戦闘 16:41〜16:42:力1 → 5・力1+強化 → 7・力1+特効減少2 → 5)。特効(一期一会1)の時は4だった(一期一会がターン終了で消えた後の見込みもあり・仮で乗らない)
 fate("腐朽の贈り物", 2, "ターン終了時、ライフ+シールドが最も高い敵に毒4ダメージ", {
-  onTurnEnd: (ctx, u) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), true); if (t >= 0) hit(uc(ctx, u), t, 4, { kind: DK.Poison }); } });
+  onTurnEnd: (ctx, u) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), true); if (t >= 0) hit(uc(ctx, u), t, 4, { kind: DK.Poison, noEff: true }); } });
 fate("吸う", 1, "「攻撃」で自身を15回復", { onAttackAfter: (ctx, u) => { heal(uc(ctx, u), u, 15); } });
 fate("旅の荷物", 2, "対象が装備している運命の札に変化。なければ幻視1枚、行動力を返す", {
   playInstead: (ctx, t, cost) => {

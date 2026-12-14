@@ -379,6 +379,7 @@ export interface DmgOpts {
   flat?: number;
   mulPct?: number;
   preScaled?: boolean; // 攻撃側の倍率は掛け済み(キャラの均等ダメージ。splitDamage)
+  noEff?: boolean; // 使い手の特効・特効減少を掛けない(力・強化・倦怠は掛ける。腐朽の贈り物)
 }
 
 export interface DmgResult {
@@ -419,9 +420,9 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
     const fx: F.DamageFactors = {
       base: b + (o.flat ?? 0),
       strength: s >= 0 ? gs(g, s, S.Strength) : 0,
-      effPts: effPtsOf(g, s),
+      effPts: o.noEff ? 0 : effPtsOf(g, s),
       upPct: upPctOf(ctx, s),
-      downEffPts: s >= 0 ? gs(g, s, S.SpecialEffDown) : 0,
+      downEffPts: s >= 0 && !o.noEff ? gs(g, s, S.SpecialEffDown) : 0,
       empower: s >= 0 && gs(g, s, S.Empower) > 0,
       weaken: s >= 0 && gs(g, s, S.Weaken) > 0,
       chargePts: isAtk && s >= 0 ? gs(g, s, S.Charge) : 0,
