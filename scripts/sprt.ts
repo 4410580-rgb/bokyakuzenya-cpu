@@ -34,7 +34,7 @@ function bot(spec: string): Bot {
     pwBase: o.pw ? Number(o.pw.split("/")[0]) : undefined, pwMul: o.pw ? Number(o.pw.split("/")[1]) : undefined,
     rolloutMode: (o.rollout as "greedy" | "softmax") ?? undefined,
     cPuct: o.c ? Number(o.c) : undefined, valueScale: o.scale ? Number(o.scale) : undefined,
-    horizon: (o.h as "v1" | "v2" | "v3") ?? undefined, prior: (o.prior as "v1" | "hold") ?? undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined,
+    horizon: (o.h as "v1" | "v2" | "v3") ?? undefined, prior: (o.prior as "v1" | "hold" | "tree_hold") ?? undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined,
     valueModel: (o.value as "hand" | "blend") ?? undefined,
   };
   if (o.reuse === "0") return (g) => puctMove(g, opts);

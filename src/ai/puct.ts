@@ -34,8 +34,12 @@ export interface SearchBudget {
    * v3(ターン境界:EndTurn で手番が移った葉は rollout せずすぐ評価、手番の途中の葉はその手番の終わりまでだけ。相手のターンは木が読む。Carbon B0)。既定 v1
    */
   horizon?: "v1" | "v2" | "v3";
-  /** 事前確率と rollout の方策:v1(0コストに加点・行動力を残した EndTurn を強く罰する・rollout で行動力が残っていれば EndTurn しない)| hold(温存を落とさない。Carbon B0)。既定 v1 */
-  prior?: "v1" | "hold";
+  /**
+   * 事前確率と rollout の方策:v1(0コストに加点・行動力を残した EndTurn を強く罰する・rollout で行動力が残っていれば EndTurn しない)|
+   * hold(木も rollout も温存を許す。Carbon B0 の1回目。旧に −29 Elo)|
+   * tree_hold(木だけ温存を許す=EndTurn の罰を緩め、PW で EndTurn を常に候補に。rollout は v1 の引き締まった方策のまま。0コストの加点はどちらも外す。Carbon B0 の2回目)。既定 v1
+   */
+  prior?: "v1" | "hold" | "tree_hold";
   /** 葉の価値:hand(ヒューリスティック評価の evaluate)| blend(0.7×学習済み+0.3×ヒューリスティック評価。Neon C0 [Q3])。既定 blend(学習済みが無ければ hand) */
   valueModel?: "hand" | "blend";
   /** マリガン:何ターン目の終わりまで見るか(既定 1。2 は Neon C0 の M1 案) */
@@ -91,11 +95,13 @@ export function actionSemKey(g: GameState, a: Action): number {
 }
 
 // ---------- clone なしの速い点数(事前確率と rollout の方策) ----------
-let holdPrior = false;
-export function actionPrior(g: GameState, a: Action): number {
+// 今の探索の設定(searchPuct の初めに決める)。treeMode:木の事前確率、rollMode:rollout の方策、looseRoll:rollout も温存を許す(hold)
+let treeMode = 0, rollMode = 0, looseRoll = false;
+/** mode:0=v1、1=温存を許す(EndTurn の罰を緩め、0コストの加点なし)、2=0コストの加点だけ外す */
+export function actionPrior(g: GameState, a: Action, mode = 0): number {
   const k = aKind(a);
   const p = g.players[g.active];
-  if (k === AK.EndTurn) return p.ap > 0 ? (holdPrior ? -0.15 : -0.5) * p.ap : 0.3;
+  if (k === AK.EndTurn) return p.ap > 0 ? (mode === 1 ? -0.15 : -0.5) * p.ap : 0.3;
   if (k === AK.Burst) return 2.5;
   if (k !== AK.PlayCard) return 0;
   const c = p.hand[aIndex(a)];
@@ -103,7 +109,7 @@ export function actionPrior(g: GameState, a: Action): number {
   const t = aTarget(a);
   let s = 0.6;
   const cost = effCost(g, g.active as Side, c);
-  if (cost === 0 && !holdPrior) s += 0.3;
+  if (cost === 0 && mode === 0) s += 0.3;
   if (d.kind === "fate") s += t >= 0 && gu(g, t, U.FateDefId) === 0 ? 1.2 : -1.5;
   else if (d.kind === "keyOrder") s += 0.2;
   if (t >= 0 && (t >> 2) !== g.active && alive(g, t)) {
@@ -133,7 +139,7 @@ function candidates(node: PuctNode, g: GameState, acts: Action[]): Cand[] {
     let dup = false;
     for (const x of out) if (x.e === e) { dup = true; break; } // 同じ意味の手は1本
     // actionPrior は盤面しだい(決定化ごとに変わる)なので、毎反復その盤面で計算する(Neon C0 2往復目)
-    if (!dup) { e.logit = actionPrior(g, a); out.push({ a, e, p: 0 }); }
+    if (!dup) { e.logit = actionPrior(g, a, treeMode); out.push({ a, e, p: 0 }); }
   }
   let mx = -Infinity;
   for (const c of out) if (c.e.logit > mx) mx = c.e.logit;
@@ -152,7 +158,7 @@ function select(node: PuctNode, cands: Cand[], mine: boolean, o: SelOpts): Cand 
   if (K < cands.length) {
     pool = cands.slice().sort((x, y) => y.p - x.p).slice(0, K);
     // hold:EndTurn は常に候補に残す(手札が多い時に温存の選択肢が枝刈りされないように。Carbon B0)
-    if (holdPrior) { const end = cands.find((c) => aKind(c.a) === AK.EndTurn); if (end && !pool.includes(end)) pool.push(end); }
+    if (treeMode === 1) { const end = cands.find((c) => aKind(c.a) === AK.EndTurn); if (end && !pool.includes(end)) pool.push(end); }
   }
   let sumN = 0, sumW = 0;
   for (const c of pool) { sumN += c.e.n; sumW += c.e.w; }
@@ -180,7 +186,7 @@ function softmaxInto(xs: number[]): void {
 
 function rolloutPickSoftmax(g: GameState, acts: Action[], rs: { v: number }): Action {
   if (acts.length === 1) return acts[0];
-  const ls = acts.map((a) => actionPrior(g, a) * (holdPrior ? 1 : 2));
+  const ls = acts.map((a) => actionPrior(g, a, rollMode) * (looseRoll ? 1 : 2));
   softmaxInto(ls);
   rs.v = nextU32(rs.v);
   let r = (rs.v >>> 0) / 4294967296;
@@ -194,8 +200,8 @@ function rolloutPick(g: GameState, acts: Action[], rs: { v: number }): Action {
   const ap = g.players[g.active].ap;
   let best = acts[0], bestS = -Infinity, second = acts[0], secondS = -Infinity;
   for (const a of acts) {
-    if (aKind(a) === AK.EndTurn && ap > 0 && !holdPrior) continue;
-    const s = actionPrior(g, a);
+    if (aKind(a) === AK.EndTurn && ap > 0 && !looseRoll) continue;
+    const s = actionPrior(g, a, rollMode);
     if (s > bestS) { second = best; secondS = bestS; best = a; bestS = s; }
     else if (s > secondS) { second = a; secondS = s; }
   }
@@ -250,7 +256,10 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
   // 既定は blend(SPRT でヒューリスティック評価に W29 L10・LLR 3.06 で採用。2026-12-14 08:5x)
   blendValue = (budget.valueModel ?? "blend") === "blend" && hasLearnedValue;
   const soft = (budget.rolloutMode ?? "softmax") === "softmax";
-  holdPrior = budget.prior === "hold";
+  const pr = budget.prior ?? "v1";
+  treeMode = pr === "v1" ? 0 : 1;
+  rollMode = pr === "hold" ? 1 : pr === "tree_hold" ? 2 : 0;
+  looseRoll = pr === "hold";
   const horizon = budget.horizon ?? "v1";
   const oppTurn = budget.rolloutOppTurn ?? true;
   const w = budget.weights ?? DEFAULT_WEIGHTS;
