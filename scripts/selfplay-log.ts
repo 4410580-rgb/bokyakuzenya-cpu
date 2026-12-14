@@ -8,12 +8,15 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { newGame, step, type Team, type Side } from "../src/engine/index.ts";
 import { createPuctBot } from "../src/ai/puct.ts";
-import { randomTeam, tierTeam, POISON_DECK } from "../src/verify/teams.ts";
+import { randomTeam, tierTeam, varyTeam, POISON_DECK, META_DECKS } from "../src/verify/teams.ts";
 
 const n = Number(process.argv[2] ?? 10), start = Number(process.argv[3] ?? 0), iters = Number(process.argv[4] ?? 400);
 const oi = process.argv.indexOf("--out");
 const out = oi > 0 ? process.argv[oi + 1] : "data/selfplay-v2.jsonl";
-const v5 = process.argv.includes("--v5");
+// --v6(2026-12-14 23:3x C):v5 の設定+環境デッキを混ぜる(環境デッキ同士40%・環境デッキ対ティア20%・ティア同士20%・毒デッキ対環境デッキ10%・ランダム10%。環境デッキは半分を少し崩す)
+const v6 = process.argv.includes("--v6");
+const v5 = v6 || process.argv.includes("--v5");
+const META = Object.values(META_DECKS);
 const done = new Set<number>();
 if (existsSync(out)) for (const l of readFileSync(out, "utf8").split("\n")) if (l) done.add(JSON.parse(l).id);
 
@@ -22,7 +25,16 @@ for (let id = start; id < start + n; id++) {
   // 10試合に1回は毒デッキを入れる(開発者の強いデッキの局面も学ぶ)
   let ta: Team, tb: Team;
   if (!v5) { ta = id % 10 === 3 ? POISON_DECK : randomTeam(300000 + id * 2); tb = randomTeam(300001 + id * 2); }
-  else {
+  else if (v6) {
+    const m = id % 10;
+    const meta = (k: number) => varyTeam(META[((id * 7 + k * 3) >>> 0) % META.length], 700000 + id * 2 + k);
+    if (m < 4) { ta = meta(0); tb = meta(1); }
+    else if (m < 6) { ta = meta(0); tb = tierTeam(700001 + id * 2); }
+    else if (m < 8) { ta = tierTeam(700000 + id * 2); tb = tierTeam(700001 + id * 2); }
+    else if (m === 8) { ta = POISON_DECK; tb = meta(1); }
+    else { ta = randomTeam(700000 + id * 2); tb = randomTeam(700001 + id * 2); }
+    if (id & 2) [ta, tb] = [tb, ta];
+  } else {
     const m = id % 10;
     if (m < 4) { ta = randomTeam(500000 + id * 2); tb = randomTeam(500001 + id * 2); }
     else if (m < 7) { ta = tierTeam(500000 + id * 2); tb = tierTeam(500001 + id * 2); }

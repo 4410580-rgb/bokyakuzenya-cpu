@@ -10,7 +10,7 @@ import { newGame, step, type GameState, type Action, type Team, type Side } from
 import { beamMove } from "../src/ai/beam.ts";
 import { createPuctBot, puctMove, type PuctBotOpts } from "../src/ai/puct.ts";
 import { puctMove as puctMoveV1 } from "../src/ai/puct_v1.ts";
-import { randomTeam, POISON_DECK, META_DECKS } from "../src/verify/teams.ts";
+import { randomTeam, varyTeam, POISON_DECK, META_DECKS } from "../src/verify/teams.ts";
 
 const [aSpec, bSpec] = process.argv.slice(2);
 const opt = (k: string, d: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
@@ -43,17 +43,6 @@ function bot(spec: string): Bot {
   };
   if (o.reuse === "0") return (g) => puctMove(g, opts);
   return createPuctBot(opts);
-}
-
-function varyTeam(t: Team, seed: number): Team {
-  const r = randomTeam(seed);
-  let s = seed;
-  const u = () => { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; };
-  const o: Team = { chars: t.chars.slice(), keyOrders: t.keyOrders.slice(), fates: t.fates.slice() };
-  if (u() < 0.5) return o;
-  if (u() < 1 / 3) { const k = r.keyOrders.find((x) => !o.keyOrders.includes(x)); if (k) o.keyOrders[Math.floor(u() * 2)] = k; }
-  else { const f = r.fates.find((x) => !o.fates.includes(x)); if (f) o.fates[Math.floor(u() * 4)] = f; }
-  return o;
 }
 
 function readAll() {

@@ -89,3 +89,18 @@ export const META_DECKS: Record<string, Team> = {
   寵愛ロータン: { chars: ["アイギス", "パンディア", "ドール", "ロータン"], keyOrders: ["不朽の葬儀", "真夏の夢"], fates: ["寵愛", "旅の荷物", "桜花の幻想", "海の夢"] },
   シャッフルハムリン: { chars: ["アイギス", "ユウハシュ", "カーシア", "ハムリン"], keyOrders: ["特別治療", "純白の出会い"], fates: ["マジックショー", "湧出", "幸運の時", "縛られた歌"] },
 };
+
+/**
+ * 環境デッキを少し崩した物(実戦の改造の代わり。2026-12-14 23:3x C):半分はそのまま、残りはキーオーダーか運命の札を1枚だけランダムな札に替える。
+ * 編成読み(belief の archetype)が環境デッキそのものに過学習していないかを見る・自己対戦 v6 で使う
+ */
+export function varyTeam(t: Team, seed: number): Team {
+  const r = randomTeam(seed);
+  let s = seed >>> 0 || 1;
+  const u = () => { s = nextU32(s); return s / 4294967296; };
+  const o: Team = { chars: t.chars.slice(), keyOrders: t.keyOrders.slice(), fates: t.fates.slice() };
+  if (u() < 0.5) return o;
+  if (u() < 1 / 3) { const k = r.keyOrders.find((x) => !o.keyOrders.includes(x)); if (k) o.keyOrders[Math.floor(u() * 2)] = k; }
+  else { const f = r.fates.find((x) => !o.fates.includes(x)); if (f) o.fates[Math.floor(u() * 4)] = f; }
+  return o;
+}

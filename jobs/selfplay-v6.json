@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/selfplay-log.ts {n} {start} 800 --out {out} --v6", "shards": 20, "per": 300}
