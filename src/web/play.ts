@@ -46,7 +46,20 @@ let pickHidden = false; // モーダルの「カードを隠す」で盤面を�
 let tipTimer = 0; // 手札を押し続けた時の状態説明
 let armed = false; // 対象ありのカードを上げて、真ん中で止めている(キャラをタップして選ぶ)
 let fresh = new Set<number>(); // 今の行動で手札に入ったカードの uid(入ってくる動き)
-let pops: { u: number; text: string; cls: string }[] = [];
+let pops: { u: number; text: string; cls: string; html?: string }[] = [];
+/** 1回だけの動き:攻撃した側は敵の方へ前に出る、受けた側は震える(実機の動画 2026-12-14 14:57) */
+let lungeU = -1, hitSet = new Set<number>();
+/** 状態のアイコンの色(毒は紫など)。無い物はバフ青・デバフ赤 */
+const ST_COLOR: Record<string, string> = {
+  毒: "#8e4fd0", 出血: "#b3243a", 麻痺: "#d9b23a", 完全麻痺: "#b8902a", 纏着: "#5f8a3a", 軟化: "#c4607e", 堅固: "#7d8b99", 強化: "#e0862a", 倦怠: "#6b6b8f",
+  弱点: "#d0504a", 鈍化: "#4b6fa0", 重傷: "#7d1d2d", 虚無: "#3d2d63", 昏睡: "#5d5d80", 昏睡耐性: "#4d4d66", バリア: "#5aa8de", 反撃: "#c07030", 蓄力: "#d8b438",
+  特効: "#e0603c", 一時特効: "#e07a50", 挑発: "#c43c3c", 死闘: "#5a1a1a", 罪の印: "#6a2040", カード阻害: "#8a3a6a", 狂気封印: "#8a6a20", 認知錯乱: "#6a4a8a",
+};
+function stIcon(s: number, v: number, big = false): string {
+  const lab = STATUS_LABEL[s], k = STATUS[s]?.kind;
+  const c = ST_COLOR[lab] ?? (k === Kind.Buff ? "#2d6aa0" : k === Kind.Debuff ? "#a02d3c" : "#7a6a3a");
+  return `<span class="si${big ? " big" : ""}" style="--c:${c}" title="${esc(lab)}${v}"><b>${esc([...lab][0])}</b>${v > 1 || big ? `<sub>${v}</sub>` : ""}</span>`;
+}
 let played: { name: string; text: string; c: string }[] = [];
 let note = "", noteUntil = 0, holdUntil = 0; // インフォバー(上)に一時的に出す物。hold 中は CPU を待たせる
 let viewSide: Side = 0; // 左(手前)に出している側
@@ -172,6 +185,21 @@ function rpNote(a: Action) {
   const k = aKind(a);
   if (k === AK.Mulligan || k === AK.EndTurn) g.log!.push({ turn: g.turn, side: g.active, depth: 0, text: describe(a) });
 }
+let rpTimer = 0;
+/** 自動:1手ずつ、動きが見える間をあけて進める(ターンが変わる時は少し長く) */
+function rpAuto(on: boolean) {
+  clearTimeout(rpTimer);
+  $("rpAuto").classList.toggle("on", on);
+  $("rpAuto").textContent = on ? "■ 止める" : "▶ 自動";
+  if (!on) return;
+  const tick = () => {
+    if (!RP || rpK >= RP[rpGame].meta.actions.length) return rpAuto(false);
+    const t = g.turn;
+    rpNext();
+    rpTimer = setTimeout(tick, g.turn !== t ? 1900 : 1300) as unknown as number;
+  };
+  tick();
+}
 function rpNext() {
   const acts = RP![rpGame].meta.actions;
   if (rpK >= acts.length) return;
@@ -254,6 +282,8 @@ function act(a: Action) {
   }
   const before: number[] = [];
   for (let u = 0; u < 8; u++) before.push(gu(g, u, U.Hp), gu(g, u, U.Shield), gu(g, u, U.Alive), gu(g, u, U.Madness));
+  const stBefore: number[][] = [];
+  for (let u = 0; u < 8; u++) { const r: number[] = []; for (let s = 0; s < STATUS_LABEL.length; s++) r.push(gs(g, u, s)); stBefore.push(r); }
   const phaseBefore = g.phase, turnBefore = g.turn, activeBefore = g.active;
   const actorU = k === AK.Burst ? aIndex(a) : k === AK.PlayCard ? g.players[g.active].hand[aIndex(a)].owner : k === AK.Pending ? g.pending?.sourceUnit ?? -1 : -1;
   const uidsBefore = new Set([...g.players[0].hand, ...g.players[1].hand].map((c) => c.uid));
@@ -263,6 +293,10 @@ function act(a: Action) {
   step(g, a);
   pops = [];
   const ch: string[] = [];
+  hitSet = new Set();
+  // 攻撃した側:敵のライフ・シールド・バリアが減った時だけ、敵の方へ一瞬前に出る
+  lungeU = -1;
+  for (let u = 0; u < 8; u++) if (actorU >= 0 && (u >> 2) !== (actorU >> 2) && (gu(g, u, U.Hp) < before[u * 4] || gu(g, u, U.Shield) < before[u * 4 + 1] || gs(g, u, S.Barrier) < stBefore[u][S.Barrier])) lungeU = actorU;
   for (let u = 0; u < 8; u++) {
     const dh = gu(g, u, U.Hp) - before[u * 4], ds = gu(g, u, U.Shield) - before[u * 4 + 1], dm = gu(g, u, U.Madness) - before[u * 4 + 3];
     const died = before[u * 4 + 2] === 1 && !alive(g, u), rev = before[u * 4 + 2] === 0 && alive(g, u);
@@ -271,6 +305,15 @@ function act(a: Action) {
     if (ds) { parts.push(`シールド${ds > 0 ? "+" : ""}${ds}`); if (!dh) pops.push({ u, text: (ds > 0 ? "+" : "") + ds, cls: "sh" }); }
     if (dm > 0 && alive(g, u) && !dh && !ds) pops.push({ u, text: `+${dm}`, cls: "md" });
     if (died) { parts.push("撃破"); pops.push({ u, text: "撃破", cls: "ko" }); }
+    // 受けた:ライフ・シールドが減った/バリアが減った → 震える
+    if (dh < 0 || ds < 0 || gs(g, u, S.Barrier) < stBefore[u][S.Barrier]) hitSet.add(u);
+    // バフは上矢印、デバフは下矢印と状態のアイコン(増えた分)
+    if (alive(g, u)) for (let s = 0; s < STATUS_LABEL.length; s++) {
+      const lab = STATUS_LABEL[s], k = STATUS[s]?.kind, d = gs(g, u, s) - stBefore[u][s];
+      if (d <= 0 || !lab || /^ロータン/.test(lab) || (k !== Kind.Buff && k !== Kind.Debuff)) continue;
+      const up = k === Kind.Buff;
+      pops.push({ u, text: "", cls: up ? "bf" : "db", html: `<span class="ar">${up ? "▲" : "▼"}</span>${stIcon(s, d)}<span>+${d} ${esc(lab)}</span>` });
+    }
     if (rev) parts.push("復活");
     if (parts.length) ch.push(`${unitName(u)} ${parts.join(" ")}`);
   }
@@ -306,7 +349,7 @@ function act(a: Action) {
     else flipTimer = setTimeout(() => { viewSide = wantSide(); pops = []; render(); fresh = new Set(); }, 800) as unknown as number; // 新しい番の側の引いたカードも入ってくる動き
   }
   render();
-  pops = []; // ダメージ表示は1回だけ(他の再描画で出し直さない)
+  pops = []; lungeU = -1; hitSet = new Set(); // ダメージ表示・動きは1回だけ(他の再描画で出し直さない)
   if (viewSide === wantSide()) fresh = new Set(); // 手札に入る動きも1回だけ(左右を入れ替える時は入れ替えの後まで残す)
 }
 
@@ -345,15 +388,15 @@ const usableCard = (i: number) => canAct() && !g.pending && legalActions(g).some
 
 // ---------- 描画 ----------
 /** 状態の一覧(full:正式名。plain:文字だけ) */
-function statusList(u: number, full: boolean): { text: string; cls: string }[] {
-  const r: { text: string; cls: string }[] = [];
+function statusList(u: number, full: boolean): { text: string; cls: string; s?: number; v?: number }[] {
+  const r: { text: string; cls: string; s?: number; v?: number }[] = [];
   const sh = gu(g, u, U.Shield);
   if (sh) r.push({ text: `シールド${sh}`, cls: "s" });
   for (let s = 0; s < STATUS_LABEL.length; s++) {
     const v = gs(g, u, s), lab = STATUS_LABEL[s];
     if (!v || !lab || /^ロータン/.test(lab)) continue;
     const k = STATUS[s]?.kind;
-    r.push({ text: `${full ? lab : lab.slice(0, 2)}${v > 1 ? v : ""}`, cls: k === Kind.Buff ? "b" : k === Kind.Debuff ? "d" : "o" });
+    r.push({ text: `${full ? lab : lab.slice(0, 2)}${v > 1 ? v : ""}`, cls: k === Kind.Buff ? "b" : k === Kind.Debuff ? "d" : "o", s, v });
   }
   return r;
 }
@@ -370,15 +413,15 @@ function unitHtml(u: number, left: boolean, burstable: Set<number>): string {
   const ch = charOf(u), slot = u & 3;
   const x = (left ? X_ME : X_OP)[slot] - 100, y = (left ? Y_ME : Y_OP)[slot] - 262;
   const hp = gu(g, u, U.Hp), mx = gu(g, u, U.MaxHp), md = gu(g, u, U.Madness), f = gu(g, u, U.FateDefId);
-  const cls = ["unit", left ? "" : "en", alive(g, u) ? "" : "dead", alive(g, u) && md >= 100 ? "full" : "", burstable.has(u) ? "bst" : ""].filter(Boolean).join(" ");
-  const pop = pops.filter((p) => p.u === u).map((p, k) => `<div class="pop ${p.cls}" style="--k:${k}">${esc(p.text)}</div>`).join("");
-  return `<div class="${cls}" data-u="${u}" style="left:${x}px;top:${y}px">
+  const cls = ["unit", left ? "" : "en", alive(g, u) ? "" : "dead", alive(g, u) && md >= 100 ? "full" : "", burstable.has(u) ? "bst" : "", lungeU === u ? "lunge" : "", hitSet.has(u) ? "hit" : ""].filter(Boolean).join(" ");
+  const pop = pops.filter((p) => p.u === u).map((p, k) => `<div class="pop ${p.cls}" style="--k:${k}">${p.html ?? esc(p.text)}</div>`).join("");
+  return `<div class="${cls}" data-u="${u}" style="left:${x}px;top:${y}px;--dx:${left ? 80 : -80}px">
     <div class="fig" style="--ac:${ATTR[ch.attr] ?? "#777"}">${nameHtml(ch.name)}</div>
     <div class="plate"><div class="bg"></div>${attrIcon(ch.attr).replace('class="attr"', 'class="att"')}
       <div class="hp"><i style="width:${(100 * hp) / mx}%"></i><b>${alive(g, u) ? hp : "死亡"}</b></div>
       <div class="md">${md >= 100 ? "" : `<i style="width:${md}%"></i>`}<b>${md >= 100 && alive(g, u) ? "解放" : md}</b></div>
       <div class="fate">${f ? fateArt(CARDS[f].name) : ""}</div></div>
-    <div class="sts">${statusList(u, false).map((x) => `<span class="st ${x.cls}">${esc(x.text)}</span>`).join("")}</div>${pop}</div>`;
+    <div class="sts">${statusList(u, false).map((x) => x.s === undefined ? `<span class="st ${x.cls}">${esc(x.text)}</span>` : stIcon(x.s, x.v!)).join("")}</div>${pop}</div>`;
 }
 
 function costOf(side: number, i: number): string {
@@ -414,7 +457,7 @@ function renderBanner() {
   }
   if (!html && note && Date.now() < noteUntil) html = note;
   if (!html && g.winner !== -1) html = `<b class="mc">${g.winner === 2 ? "引き分け" : `${SIDE[g.winner]} の勝ち`}</b><span>設定から新しい対戦</span>`;
-  if (!html && g.phase === 0 && isCpu(g.active)) html = `<span>${SIDE[g.active]}(CPU)が考えています…</span>`;
+  if (!html && !RP && g.phase === 0 && isCpu(g.active)) html = `<span>${SIDE[g.active]}(CPU)が考えています…</span>`;
   if (!html && sel !== null && canAct()) {
     const me = g.active;
     let head: string, body: string;
@@ -576,6 +619,8 @@ document.addEventListener("click", (e) => {
   if (el.dataset.m !== undefined) { mullMask ^= 1 << Number(el.dataset.m); return renderMulligan(); }
   if (id === "mullOk") return act(pack(AK.Mulligan, mullMask));
   if (el.dataset.i !== undefined) { if (e.detail === 0) keyCard(Number(el.dataset.i)); return; } // 指・マウスは pointer で処理
+  if (id === "rpAuto") return rpAuto(!$("rpAuto").classList.contains("on"));
+  if (id !== "rpAuto" && id.startsWith("rp")) rpAuto(false);
   if (id === "rpNext") return rpNext();
   if (id === "rpPrev") return rpLoad(rpGame, rpK - 1);
   if (id === "rpTurn") return rpNextTurn();

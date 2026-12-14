@@ -72,7 +72,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 @keyframes bst{to{filter:drop-shadow(0 0 18px #ffe58a)}}
 .plate .fate{position:absolute;right:0;top:7px;width:44px;height:44px;border-radius:50%;background:#0c1112;border:2px solid #3a4446;overflow:hidden;z-index:1}
 .plate .fate svg{width:100%;height:100%;display:block}
-.sts{position:absolute;left:-10px;right:-10px;top:300px;display:flex;flex-wrap:wrap;gap:4px 8px;justify-content:center}
+.sts{position:absolute;left:-10px;right:-10px;top:300px;display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:center;align-items:center}
 .st{font-size:22px;line-height:30px;padding:0 6px;border-radius:6px;font-weight:700}
 .st.b{background:#1d3b5c;color:#cfe6ff}.st.d{background:#5c1d27;color:#ffd5da}.st.o{background:#3b3320;color:#ffe9b0}.st.s{background:#16324a;color:var(--blue)}
 .unit.tgt::after{content:"";position:absolute;left:12px;top:56px;width:176px;height:176px;border:5px solid var(--gold);border-radius:50%;animation:ring .8s infinite alternate;pointer-events:none}
@@ -81,6 +81,20 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .pop.draw{color:#e8f4ff;font-size:40px;text-shadow:0 0 12px #6fb8ff,0 2px 5px #000}
 .pop.dmg{color:var(--red)}.pop.heal{color:var(--grn)}.pop.sh{color:var(--blue)}.pop.md{color:var(--gold)}.pop.ko{color:#fff}
 @keyframes up{from{opacity:1}70%{opacity:1}to{opacity:0;transform:translate(-50%,-60px)}}
+/* 攻撃した側は敵の方へ一瞬前に出る、受けた側は震える(実機の動画 2026-12-14) */
+.unit.lunge .fig{animation:lunge .36s ease-out}
+@keyframes lunge{40%{transform:translateX(var(--dx)) scale(1.04)}}
+.unit.hit .fig{animation:shake .42s .16s}
+.unit.hit .fig::after{content:"";position:absolute;inset:0;border-radius:inherit;background:#ff3b3b;opacity:0;animation:flash .42s .16s}
+@keyframes shake{15%{transform:translateX(-12px) rotate(-2deg)}30%{transform:translateX(10px) rotate(2deg)}45%{transform:translateX(-8px)}60%{transform:translateX(6px)}75%{transform:translateX(-3px)}}
+@keyframes flash{20%{opacity:.45}}
+.pop.dmg,.pop.sh,.pop.ko{animation-delay:.16s;opacity:0;animation-fill-mode:both}
+.pop.bf,.pop.db{display:flex;align-items:center;gap:6px;font-size:32px}
+.pop.bf{color:#9fd2ff}.pop.db{color:#e7c4ff}
+.pop .ar{font-size:30px}.pop.bf .ar{color:#6fc0ff}.pop.db .ar{color:#ff6b8a}
+.si{position:relative;display:inline-grid;place-items:center;width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--c) 70%,#fff),var(--c) 60%,color-mix(in srgb,var(--c) 60%,#000));box-shadow:0 0 0 2px #0008,0 2px 4px #000a;font-size:20px;font-weight:900;color:#fff;text-shadow:0 1px 2px #000}
+.si sub{position:absolute;right:-8px;bottom:-10px;font-size:20px;font-weight:900;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
+.pop .si{width:34px;height:34px;font-size:18px}.pop .si sub{display:none}
 </style>
 <div id="units"></div>
 
@@ -143,9 +157,9 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .d1{padding-left:34px!important}.d2{padding-left:68px!important}.d3{padding-left:102px!important}
 #log li.cur{color:var(--gold)}
 .rp #end{display:none}
-.rp .rpb{display:block;position:absolute;width:116px;height:60px;border:2px solid #8c8a80;background:linear-gradient(#2a2d2c,#141716);font-size:22px;z-index:22;border-radius:8px;white-space:nowrap}
+.rp .rpb{display:block;position:absolute;width:116px;height:60px;border:2px solid #8c8a80;background:linear-gradient(#2a2d2c,#141716);font-size:26px;z-index:22;border-radius:8px;white-space:nowrap}
 .rpb:disabled{opacity:.35}
-#rpBack{left:1640px;top:788px}#rpTurn{left:1764px;top:788px}#rpPrev{left:1640px;top:856px}#rpNext{left:1764px;top:856px}
+#rpBack{left:40px;top:130px;width:160px}#rpTurn{left:212px;top:130px;width:160px}#rpPrev{left:40px;top:200px;width:160px}#rpNext{left:212px;top:200px;width:160px}#rpAuto{left:40px;top:270px;width:332px}#rpAuto.on{border-color:var(--gold);color:var(--gold)}
 .rp .menu label:has(#teamA),.rp .menu label:has(#teamB),.rp .menu label:has(#ctlA),.rp .menu label:has(#ctlB),.rp .menu label:has(#first),.rp #new,.rp #undo{display:none}
 #rpPick{display:none}.rp #rpPick{display:block}
 </style>
@@ -154,6 +168,7 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 <button id="rpTurn" class="rpb">ターン▶▶</button>
 <button id="rpPrev" class="rpb">◀ 1手</button>
 <button id="rpNext" class="rpb">1手 ▶</button>
+<button id="rpAuto" class="rpb">▶ 自動</button>
 <div id="meHand"></div>
 <div id="meDeck"></div>
 <div id="turnInfo"></div>
