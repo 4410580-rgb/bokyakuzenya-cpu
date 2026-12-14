@@ -1,5 +1,5 @@
 // 手組みの評価関数(Neon E0 3往復目 [Q3] の初期の重み)。重みは学習で差し替えられるよう外に出す
-import { gu, gs, alive, unitsOf, enemySide, CHAR_LIST, U, S, DelayedKind, type GameState, type Side } from "../engine/index.ts";
+import { gu, gs, alive, unitsOf, enemySide, CHAR_LIST, CARDS, U, S, DelayedKind, type GameState, type Side } from "../engine/index.ts";
 import { tauntFeatures } from "./taunt.ts";
 
 export interface EvalWeights {
@@ -21,6 +21,8 @@ export interface EvalWeights {
   tauntHold: number; // 手札の挑発のカード1枚あたり(取っておく値打ち)
   tauntActiveBig: number; // 付いている挑発×単体の狂気解放が撃てる敵
   tauntActiveSmall: number; // 付いている挑発×単体のスキル
+  koHold: number; // 手札のキーオーダー1枚の取っておく値打ち(持ち主がいないので妨害を受けず、相手の動きに合わせて使える。開発者 17:28)
+  senHold: number; // 手札の後の先の取っておく値打ち(毒の蔓延などの後に余った行動力を埋める。開発者 17:28)
   win: number;
 }
 
@@ -49,6 +51,8 @@ export const DEFAULT_WEIGHTS: EvalWeights = {
   tauntHold: 5,
   tauntActiveBig: 10,
   tauntActiveSmall: 2,
+  koHold: 6,
+  senHold: 18,
   win: 100000,
 };
 
@@ -81,6 +85,12 @@ function sideScore(g: GameState, side: Side, w: EvalWeights, keys: number[], val
   const p = g.players[side];
   const [th, tb, ts] = tauntFeatures(g, side);
   v += w.tauntHold * th + w.tauntActiveBig * tb + w.tauntActiveSmall * ts;
+  for (const c of p.hand) {
+    const d = CARDS[c.defId];
+    if (d.kind !== "keyOrder") continue;
+    if (d.key === "後の先") v += w.senHold;
+    else if (!d.derived) v += w.koHold;
+  }
   v += w.apMax * p.apMax + w.hand * Math.min(p.hand.length, w.handCap);
   for (const d of g.delayed) {
     if (d.side !== side) continue;
