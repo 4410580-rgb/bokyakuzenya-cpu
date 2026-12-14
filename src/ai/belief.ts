@@ -1,7 +1,8 @@
 // 見えている情報だけから、矛盾のない「世界」を1つ作る(Neon E0 4往復目 [Q1])。
 // 探索(ビーム・PUCT)は必ずこれを通すので、相手の手札や山札の順番・乱数を覗けない
-import { cloneGame, CARDS, keyOrderIds, fateIds, enemySide, CardFlag, makeCard, type GameState, type Side, type CardInst } from "../engine/index.ts";
+import { cloneGame, CARDS, CARD_BY_KEY, CHAR_LIST, keyOrderIds, fateIds, enemySide, unitsOf, CardFlag, makeCard, type GameState, type Side, type CardInst } from "../engine/index.ts";
 import { nextU32 } from "../engine/rng.ts";
+import { META_DECKS, POISON_DECK } from "../verify/teams.ts";
 import { FATE_TIER, KEY_ORDER_TIER, TIER_WEIGHT, UNKNOWN_TIER_WEIGHT } from "./tiers.ts";
 
 // 見せていないキーオーダー・運命の札は、対人戦のティアで重み付けして選ぶ(Carbon B0:全種一様だと強い札の脅威が薄まる)
@@ -33,6 +34,52 @@ function pickWeighted(list: number[], s: { v: number }): number {
 export interface DeterminizeOpts {
   /** 相手のキーオーダー・運命の札が対戦前に分かっているか(既定 false:実戦と同じく分からない) */
   openDeck?: boolean;
+  /**
+   * 編成読み(2026-12-14 23:2x C。開発者の「アイギス+サルバドルなら死の分析・回帰はほぼ入っている」の読み):
+   * 相手のキャラが環境デッキ(META_DECKS・POISON_DECK)と 3体以上一致する時、見えていない札をその編成の札から埋める確率(0〜1。既定 0=使わない)。
+   * 4体一致はそのまま、3体一致は半分。使われた札がその編成に無ければ、その編成の重みを下げる
+   */
+  archetype?: number;
+}
+
+interface Arch { chars: Set<string>; ko: number[]; fate: number[] }
+let ARCHS: Arch[] | null = null;
+function archetypes(): Arch[] {
+  if (!ARCHS) {
+    const ids = (keys: string[]) => keys.map((k) => CARD_BY_KEY.get(k)?.id).filter((x): x is number => x !== undefined);
+    ARCHS = [POISON_DECK, ...Object.values(META_DECKS)].map((t) => ({ chars: new Set(t.chars), ko: ids(t.keyOrders), fate: ids(t.fates) }));
+  }
+  return ARCHS;
+}
+/** 相手の編成に合う環境デッキを1つ選ぶ(合わない・混ぜない時は null) */
+function pickArchetype(g: GameState, opp: Side, seen: Set<number>, strength: number, s: { v: number }): Arch | null {
+  const chars = new Set<string>();
+  for (const u of unitsOf(opp)) chars.add(CHAR_LIST[g.charIds[u]]?.key);
+  const cands: [Arch, number][] = [];
+  let best = 0;
+  for (const a of archetypes()) {
+    let m = 0;
+    for (const c of a.chars) if (chars.has(c)) m++;
+    if (m < 3) continue;
+    let w = m === 4 ? 1 : 0.5;
+    for (const id of seen) {
+      const d = CARDS[id];
+      if (!d || d.derived || (d.kind !== "keyOrder" && d.kind !== "fate")) continue;
+      w *= (d.kind === "keyOrder" ? a.ko : a.fate).includes(id) ? 2 : 0.25;
+    }
+    cands.push([a, w]);
+    best = Math.max(best, m);
+  }
+  if (!cands.length) return null;
+  const tot = cands.reduce((x, [, w]) => x + w, 0);
+  // 混ぜる確率:強さ × 一致の度合い × 使われた札との合い方(合わない札が出ていれば下がる)
+  const q = strength * (best === 4 ? 1 : 0.5) * Math.min(1, tot);
+  s.v = nextU32(s.v);
+  if (s.v / 4294967296 >= q) return null;
+  s.v = nextU32(s.v);
+  let x = (s.v / 4294967296) * tot;
+  for (const [a, w] of cands) { x -= w; if (x < 0) return a; }
+  return cands[cands.length - 1][0];
 }
 
 function shuffle<T>(a: T[], s: { v: number }) {
@@ -65,11 +112,23 @@ export function determinize(truth: GameState, viewer: Side, seed: number, opts: 
     for (const c of pinned) seen.add(c.origDefId);
     const freeKO = keyOrderIds().filter((id) => !CARDS[id].derived && !seen.has(id));
     const freeFate = fateIds().filter((id) => !CARDS[id].derived && !seen.has(id)); // 魂の誕生(打てない・持っていると変わる)もデッキに入る札なので候補に入れる
+    const arch = opts.archetype ? pickArchetype(g, enemySide(viewer), seen, opts.archetype, s) : null;
+    const archKO = arch ? arch.ko.filter((id) => !seen.has(id)) : [];
+    const archFate = arch ? arch.fate.filter((id) => !seen.has(id)) : [];
     for (let i = 0; i < pool.length; i++) {
       const d = CARDS[pool[i].origDefId];
       if (d.derived || (d.kind !== "keyOrder" && d.kind !== "fate")) continue;
       if (seen.has(pool[i].origDefId)) continue;
       const list = d.kind === "keyOrder" ? freeKO : freeFate;
+      const al = d.kind === "keyOrder" ? archKO : archFate;
+      if (al.length) {
+        s.v = nextU32(s.v);
+        const id = al.splice(s.v % al.length, 1)[0];
+        const k = list.indexOf(id);
+        if (k >= 0) list.splice(k, 1);
+        pool[i] = makeCard(g, id, -1);
+        continue;
+      }
       if (!list.length) continue;
       pool[i] = makeCard(g, pickWeighted(list, s), -1);
     }

@@ -39,9 +39,21 @@ function bot(spec: string): Bot {
     cPuct: o.c ? Number(o.c) : undefined, valueScale: o.scale ? Number(o.scale) : undefined,
     horizon: (o.h as "v1" | "v2" | "v3") ?? undefined, prior: (o.prior as "v1" | "hold" | "tree_hold") ?? undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined,
     valueModel: (o.value as "hand" | "blend") ?? undefined, valueSet: (o.vset as "cur" | "prev") ?? undefined,
+    determinize: o.arch ? { archetype: Number(o.arch) } : undefined,
   };
   if (o.reuse === "0") return (g) => puctMove(g, opts);
   return createPuctBot(opts);
+}
+
+function varyTeam(t: Team, seed: number): Team {
+  const r = randomTeam(seed);
+  let s = seed;
+  const u = () => { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; };
+  const o: Team = { chars: t.chars.slice(), keyOrders: t.keyOrders.slice(), fates: t.fates.slice() };
+  if (u() < 0.5) return o;
+  if (u() < 1 / 3) { const k = r.keyOrders.find((x) => !o.keyOrders.includes(x)); if (k) o.keyOrders[Math.floor(u() * 2)] = k; }
+  else { const f = r.fates.find((x) => !o.fates.includes(x)); if (f) o.fates[Math.floor(u() * 4)] = f; }
+  return o;
 }
 
 function readAll() {
@@ -72,7 +84,8 @@ for (let p = start; p < start + maxPairs; p++) {
   const j = judge(all);
   if (j.verdict && !fixed) { console.log(`判定済み:${j.verdict} W=${j.W} L=${j.L} 1-1=${j.D} LLR=${j.llr.toFixed(2)}`); break; }
   const done = all.get(p) ?? [];
-  const team: Team = pool === "meta" ? META[p % META.length] : randomTeam(60000 + p);
+  // --pool metavar:環境デッキを少し崩した物(実戦の改造の代わり。キーオーダーか運命の札を1枚だけ、半分の確率でランダムな札に替える。編成読みの過学習を見る)
+  const team: Team = pool === "meta" ? META[p % META.length] : pool === "metavar" ? varyTeam(META[p % META.length], 91000 + p) : randomTeam(60000 + p);
   for (const gi of [0, 1]) {
     if (done[gi] !== undefined) continue;
     const aSide = gi as Side;
