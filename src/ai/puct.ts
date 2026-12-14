@@ -45,6 +45,8 @@ export interface SearchBudget {
   /** マリガン:何ターン目の終わりまで見るか(既定 1。2 は Neon C0 の M1 案) */
   mulliganTurns?: 1 | 2;
   weights?: EvalWeights;
+  /** 自己対戦用:ルートの事前確率に混ぜるノイズの割合 ε(Dirichlet α=1。既定 0。Carbon B0:0.25) */
+  rootNoise?: number;
   seed?: number;
   determinize?: DeterminizeOpts;
   valueScale?: number; // 既定 250
@@ -150,6 +152,17 @@ function candidates(node: PuctNode, g: GameState, acts: Action[]): Cand[] {
 }
 
 interface SelOpts { cPuct: number; fpuR: number | null; pwBase: number; pwMul: number; }
+
+/** ルートのノイズ:エッジごとに1回だけ引いた指数分布の値(正規化すると Dirichlet α=1)を、今合法な手で正規化して混ぜる */
+function mixRootNoise(cands: Cand[], noise: Map<number, number>, eps: number, rs: { v: number }) {
+  let tot = 0;
+  for (const c of cands) {
+    let x = noise.get(c.e.key);
+    if (x === undefined) { rs.v = nextU32(rs.v); x = -Math.log(((rs.v >>> 0) + 1) / 4294967297); noise.set(c.e.key, x); }
+    tot += x;
+  }
+  for (const c of cands) c.p = (1 - eps) * c.p + (eps * noise.get(c.e.key)!) / tot;
+}
 function select(node: PuctNode, cands: Cand[], mine: boolean, o: SelOpts): Cand {
   const cPuct = o.cPuct;
   // Progressive Widening:P の上位 K 本
@@ -272,6 +285,9 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
   const nodes: PuctNode[] = [];
   let iters = 0;
   const rootActs = legalActions(truth);
+  const eps = budget.rootNoise ?? 0;
+  const noise = new Map<number, number>();
+  const ns = { v: (rs.v ^ 0x5bd1e995) >>> 0 || 1 };
   if (rootActs.length === 1) return { action: rootActs[0], value: 0, iters: 0, ms: 0, root, child: root.edges.get(actionSemKey(truth, rootActs[0]))?.child ?? null };
   while (iters < maxIters && (iters & 15 || performance.now() - t0 < timeMs)) {
     rs.v = nextU32(rs.v);
@@ -285,6 +301,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
       if (g.winner !== -1) { value = leafValue(g, me, w, scale); break; }
       const acts = legalActions(g);
       const cands = candidates(node, g, acts);
+      if (eps > 0 && depth === 0) mixRootNoise(cands, noise, eps, ns);
       const mine = g.active === me;
       const c = select(node, cands, mine, sel);
       path.push(c.e);
@@ -328,6 +345,8 @@ export interface PuctBotOpts extends SearchBudget {
   turnMs?: number;
   /** 自己対戦のログ用:通算ターンがこれ以下の間は、ルートの訪問数に比例して手を選ぶ(展開の偏りを防ぐ。Neon C0 2往復目 [Q3]) */
   sampleTurns?: number;
+  /** 自己対戦のログ用:ルートの訪問分布 π を受け取る([手, 訪問数] の組。Policy の学習の教師。Carbon B0) */
+  onRoot?: (g: GameState, pi: [Action, number][]) => void;
 }
 
 /**
@@ -359,6 +378,7 @@ export function createPuctBot(opts: PuctBotOpts = {}) {
     const r = searchPuct(g, { ...opts, timeMs }, reuse ?? undefined);
     used += r.ms;
     reuse = r.child;
+    if (opts.onRoot && r.iters > 0) opts.onRoot(g, legalActions(g).map((a) => [a, r.root.edges.get(actionSemKey(g, a))?.n ?? 0] as [Action, number]));
     if (opts.sampleTurns && g.turn <= opts.sampleTurns && r.iters > 0) {
       const acts = legalActions(g);
       const ns = acts.map((a) => r.root.edges.get(actionSemKey(g, a))?.n ?? 0);
