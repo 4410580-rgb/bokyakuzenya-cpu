@@ -28,7 +28,7 @@ export function gs(g: GameState, u: number, s: S): number {
 export function ss(g: GameState, u: number, s: S, v: number) {
   g.st[u * S.NUM + s] = v;
 }
-export const alive = (g: GameState, u: number) => gu(g, u, U.Alive) === 1;
+export const alive = (g: GameState, u: number) => u >= 0 && gu(g, u, U.Alive) === 1;
 
 export function rand(g: GameState, n: number): number {
   g.rng = nextU32(g.rng);
@@ -412,7 +412,7 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
     if (!F.BARRIER_BLOCKS_STATUS) applySideStatus(ctx, t, kind, b, applyComa); // 付与は止まらない(ユーザー確認)
     else if (kind === DK.Poison || kind === DK.ParalyzePoison) applyStatus(g, t, S.Poison, b);
     gainMadness(g, t, madGain);
-    if (s >= 0) onActiveHit(ctx, t, s); // バリアで0でも反撃などは起きる(実機 2026-12-14 B2③)
+    onActiveHit(ctx, t, s); // バリアで0でも反撃などは起きる(実機 2026-12-14 B2③)。キーオーダー(使い手 -1)でも起きる
     return;
   }
 
@@ -444,7 +444,8 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
     if (gs(g, t, S.LilyPainMadness) > 0) gainMadness(g, t, 20);
     ss(g, t, S.WeakPoint, 0);
   }
-  if (active && s >= 0) {
+  // アクティブダメージなら「攻撃」以外・キーオーダー(使い手 -1)でも反応する(実機 2026-12-14 v2 B2)。攻撃者を使う札は atk >= 0 を確かめる
+  if (active) {
     onActiveHit(ctx, t, s);
     if (alive(g, t)) fateOf(g, t)?.onDamaged?.(ctx, t, s, absorbed + lost, (ctx.src & SourceKind.Attack) !== 0);
   }
@@ -486,16 +487,17 @@ function paralyze(ctx: Ctx, t: number) {
 function onActiveHit(ctx: Ctx, t: number, s: number) {
   const g = ctx.g;
   const c = gs(g, t, S.Counter);
+  const fromEnemy = ctx.side !== sideOf(t); // 使い手の側(キーオーダーは使い手 -1 でも ctx.side で分かる)
   if (c > 0 && alive(g, s) && sideOf(s) !== sideOf(t)) {
     const rc: Ctx = { ...ctx, self: t, side: sideOf(t), card: null, src: SourceKind.Other };
     hitOne(rc, s, c, { kind: DK.Reflect }, 100, ZERO());
   }
-  if (gs(g, t, S.FaintGravity) > 0 && sideOf(s) !== sideOf(t)) {
+  if (gs(g, t, S.FaintGravity) > 0 && fromEnemy) {
     applyStatus(g, t, S.Charge, 1);
-    applyStatus(g, s, S.Slow, 1);
+    if (alive(g, s)) applyStatus(g, s, S.Slow, 1);
   }
   if (gs(g, t, S.TaisBloodGuide) > 0) {
-    const h = mostHpLost(g, sideOf(s));
+    const h = mostHpLost(g, ctx.side);
     if (h >= 0) healRaw(g, h, 8);
   }
 }
@@ -1030,7 +1032,7 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   if (back && CARDS[c.origDefId].key === "春の詩集") {
     // 春の詩集:献詩の後は相手の手札へ移る(開発者 2026-12-14)
     const op = enemySide(side);
-    if (g.players[op].hand.length < handLimit(g, op)) { c.flags |= CardFlag.KnownToEnemy; g.players[op].hand.push(c); }
+    if (g.players[op].hand.length < handLimit(g, op)) { c.flags |= CardFlag.KnownToEnemy; c.flags &= ~CardFlag.Registered; g.players[op].hand.push(c); }
   } else if (back && (self < 0 || alive(g, self)) && p.hand.length < handLimit(g, side)) { c.flags |= CardFlag.KnownToEnemy; p.hand.push(c); }
   if ((d.kind === "keyOrder" || d.kind === "fate") && !d.derived && !p.revealed.includes(c.origDefId)) p.revealed.push(c.origDefId);
   if (c.buriedPain > 0) buriedPainShield(ctx, c);

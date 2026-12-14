@@ -1,5 +1,5 @@
 // 知恵(試作分の環行・ラモンナ・タヴィ以外)
-import { S, DelayedKind, type Ctx } from "../types.ts";
+import { S, DelayedKind, CardFlag, type Ctx } from "../types.ts";
 import { card, char, cardId, CARDS } from "../registry.ts";
 import {
   hit, hitRandom, hitAllEnemies, enemySide, gainMadness, loseMadness, draw, applyStatus, gs, gu, alive, livingOf,
@@ -26,9 +26,14 @@ card({ key: "模擬演繹", name: "模擬演繹", kind: "skill", cost: "null", r
     if (played.owner >= 0) self.owner = played.owner;
   },
   retainTurnStart(ctx, self) {
-    self.defId = self.origDefId; self.costMod = 0;
     const o = ownerOfSkill(ctx.g, ctx.side, self.origDefId);
-    if (o >= 0) self.owner = o;
+    if (o < 0) {
+      // 自分のターンにラモンナが毒・出血で死んで残った模擬演繹は、次のターン開始で幻視にする(仮:実機未確認。Neon C0 の指摘)
+      const v = cardId("幻視");
+      self.defId = v; self.origDefId = v; self.owner = -1; self.costMod = 0; self.flags &= ~CardFlag.Retain;
+      return;
+    }
+    self.defId = self.origDefId; self.costMod = 0; self.owner = o;
   } });
 card({ key: "ラモンナ/5", name: "ミサゴの刃", kind: "skill", cost: 5, prepare: 1, target: "none", text: "敵全員に12ダメージ。準備1",
   play(ctx) { hitAllEnemies(ctx, 12); } });

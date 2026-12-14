@@ -92,7 +92,7 @@ fate("珊瑚の女の死", 2, "味方が死亡すると敵全員に出血6。装
 const torch = (ctx: Ctx, u: number) => { if (gs(ctx.g, u, S.Barrier) === 0) applyStatus(ctx.g, u, S.Barrier, 1); else gainMadness(ctx.g, u, 20); };
 fate("聖火の導き", 3, "装備時とターン開始時、バリアがなければバリア1、あれば狂気20", { onEquip: torch, onTurnStart: torch });
 fate("蒼白の末裔", 2, "毎ターン初めてアクティブダメージを受けた後、その相手に纏着8ダメージ", {
-  onDamaged: (ctx, u, atk) => { if (alive(ctx.g, atk) && once(ctx.g, u)) hit(uc(ctx, u), atk, 8, { kind: DK.Entangle }); } });
+  onDamaged: (ctx, u, atk) => { if (alive(ctx.g, atk) && sideOf(atk) !== sideOf(u) && once(ctx.g, u)) hit(uc(ctx, u), atk, 8, { kind: DK.Entangle }); } });
 fate("捕食者の子守唄", 2, "「攻撃」+50%。狂気解放後に20回復", {
   powerPct: (_g, _u, src, asp) => pct(src, asp, ATK, Aspect.Damage, 50), afterBurst: (ctx, u) => { heal(uc(ctx, u), u, 20); } });
 fate("薔薇の名において", 5, "狂気解放のダメージ・治癒・シールド+50%", { powerPct: (_g, _u, src, asp) => pct(src, asp, BST, Aspect.All, 50) });
