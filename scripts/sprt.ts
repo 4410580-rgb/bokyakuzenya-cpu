@@ -40,6 +40,7 @@ function bot(spec: string): Bot {
     horizon: (o.h as "v1" | "v2" | "v3") ?? undefined, prior: (o.prior as "v1" | "hold" | "tree_hold") ?? undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined,
     valueModel: (o.value as "hand" | "blend") ?? undefined, valueSet: (o.vset as "cur" | "prev") ?? undefined,
     determinize: o.arch ? { archetype: Number(o.arch) } : undefined,
+    lethal: o.lethal === "1" ? true : undefined,
   };
   if (o.reuse === "0") return (g) => puctMove(g, opts);
   return createPuctBot(opts);

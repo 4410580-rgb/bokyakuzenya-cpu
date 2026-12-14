@@ -14,6 +14,7 @@ import { evaluate, DEFAULT_WEIGHTS, type EvalWeights } from "./eval.ts";
 import { determinize, type DeterminizeOpts } from "./belief.ts";
 import { chooseMulligan } from "./mulligan.ts";
 import { learnedWinProb, hasLearnedValue, useValueSet } from "./value.ts";
+import { findLethal } from "./lethal.ts";
 
 export interface SearchBudget {
   timeMs?: number;
@@ -52,6 +53,8 @@ export interface SearchBudget {
   seed?: number;
   determinize?: DeterminizeOpts;
   valueScale?: number; // 既定 250
+  /** 解放ターンのリーサル探索(lethal.ts)を PUCT の前に回す(既定 false。SPRT で決める) */
+  lethal?: boolean;
 }
 
 export interface Edge {
@@ -341,6 +344,7 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
 /** 今打つ1手(木を持ち越さない) */
 export function puctMove(g: GameState, budget: SearchBudget = {}): Action {
   if (g.phase === 1) return chooseMulligan(g, { turns: budget.mulliganTurns ?? 1 });
+  if (budget.lethal) { const line = findLethal(g, { determinize: budget.determinize }); if (line) return line[0]; }
   return searchPuct(g, budget).action;
 }
 
@@ -372,6 +376,12 @@ export function createPuctBot(opts: PuctBotOpts = {}) {
   return (g: GameState): Action => {
     if (g.phase === 1) return chooseMulligan(g, { turns: opts.mulliganTurns ?? 1 });
     if (g.turn !== turn || g.active !== side) { reuse = null; turn = g.turn; side = g.active; used = 0; }
+    if (opts.lethal) {
+      const t0 = performance.now();
+      const line = findLethal(g, { determinize: opts.determinize });
+      used += performance.now() - t0;
+      if (line) { reuse = null; return line[0]; }
+    }
     let timeMs = opts.timeMs ?? (opts.maxIters ? Infinity : 200);
     if (opts.turnMs) {
       const left = Math.max(0, opts.turnMs - used);
