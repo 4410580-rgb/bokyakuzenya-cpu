@@ -107,8 +107,6 @@ export const PIERCE_SKIPS_DEAD = true;
 /** 多段で固定の単体対象が途中で倒れたら残りは打ち切り(仮決め) */
 export const MULTIHIT_STOP_ON_DEATH = true;
 
-/** バリアで止まるのはダメージだけ。麻痺・纏着・昏睡・毒などの付与は止まらない(ユーザー確認 2026-12-14) */
-export const BARRIER_BLOCKS_STATUS = false;
 
 /** 「スキル」の範囲:キャラのスキル3枚+派生カード(「攻撃」として扱うものも含む。仮決め) */
 export function isSkillCard(kind: string): boolean {
