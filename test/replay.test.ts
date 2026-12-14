@@ -146,5 +146,6 @@ test("実機 2026-12-14:春の詩集は献詩の後、相手の手札へ移る",
   step(g, pack(AK.PlayCard, g.players[0].hand.length - 1, 15, 2));
   assert.ok(!g.players[0].hand.includes(c));
   assert.equal(g.players[1].hand.length, n1 + 1);
-  assert.equal(g.players[1].hand[n1].usesLeft, 1);
+  assert.equal(g.players[1].hand[n1].usesLeft, 2); // 3回まで
+  assert.equal(g.players[1].hand[n1].usedChoices, 1 << 2); // 選んだ献詩は引き継ぐ
 });

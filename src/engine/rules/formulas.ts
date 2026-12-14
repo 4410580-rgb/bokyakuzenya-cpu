@@ -20,7 +20,7 @@ export function madnessFromDamage(finalDamage: number, maxHp: number): number {
 
 export interface DamageFactors {
   base: number; // カードの数字(+カード固有の加算:連鎖する剣技の+9など)
-  strength: number; // 力:攻撃側の倍率を全部掛けた後に足す(実機 2026-12-14 A1①)
+  strength: number; // 力:基礎に足してから倍率を掛ける(実機 2026-12-14 キャティグラ戦:(10+1)×1.1 → 13)
   effPts: number; // 特効(+一時的な特効)の点数。点数どうしは足し算(1点10%)
   upPct: number; // 運命の札・カード・成長の%(落日5%+成長5%=+10% の観察どおり、この中は足し算)
   downEffPts: number; // 特効減少の点数
@@ -35,12 +35,12 @@ export interface DamageFactors {
 }
 
 /**
- * ダメージ計算(実機 2026-12-14 A1:補正は種類ごとに全部掛け算、力は攻撃側の倍率の後に足す、受ける側の軟化などは力の分にも掛かる、切り上げは最後に1回)。
- * 基礎 ×特効 ×(運命の札・カード・成長の%) ×特効減少 ×強化 ×倦怠 ×蓄力 ×認知錯乱 ×固有 → +力 → ×軟化 ×堅固 ×弱点 → 切り上げ
+ * ダメージ計算(実機 2026-12-14 A1:補正は種類ごとに全部掛け算。力は基礎に足してから全部の倍率が乗る〈キャティグラ戦:特効1・力1で「攻撃」13〉。切り上げは最後に1回〈仮:2回でも観察は全部合う〉)。
+ * (基礎+力) ×特効 ×(運命の札・カード・成長の%) ×特効減少 ×強化 ×倦怠 ×蓄力 ×認知錯乱 ×固有 ×軟化 ×堅固 ×弱点 → 切り上げ
  */
 export function calcDamage(f: DamageFactors): number {
-  let x = f.base;
-  if (x <= 0) return 0;
+  let x = f.base + f.strength;
+  if (f.base <= 0) return 0;
   if (f.effPts) x = (x * (100 + 10 * f.effPts)) / 100;
   if (f.upPct) x = (x * (100 + f.upPct)) / 100;
   if (f.downEffPts > 0) x = (x * Math.max(0, 100 - 10 * f.downEffPts)) / 100;
@@ -49,7 +49,6 @@ export function calcDamage(f: DamageFactors): number {
   if (f.chargePts > 0) x = (x * (100 + 50 * f.chargePts)) / 100;
   if (f.confusionPct > 0) x = (x * (100 - f.confusionPct)) / 100;
   if (f.extraMulPct !== 100) x = (x * f.extraMulPct) / 100;
-  x += f.strength;
   if (f.vulnerable) x = (x * 125) / 100;
   if (f.sturdy) x = (x * 50) / 100;
   if (f.weakPoint) x = (x * 150) / 100;

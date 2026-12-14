@@ -49,7 +49,7 @@ export function makeCard(g: GameState, defId: number, owner: number): CardInst {
   const d = CARDS[defId];
   return {
     uid: ++g.seq, defId, origDefId: defId, owner, costMod: 0, phantomDisc: 0,
-    usesLeft: d.uses ?? 0, flags: (d.phantom ? CardFlag.Phantom : 0) | (d.retain ? CardFlag.Retain : 0), buriedPain: 0, buriedPainSide: 0, powerPctMod: 0, bonusDmg: 0,
+    usesLeft: d.uses ?? 0, flags: (d.phantom ? CardFlag.Phantom : 0) | (d.retain ? CardFlag.Retain : 0), buriedPain: 0, buriedPainSide: 0, powerPctMod: 0, bonusDmg: 0, usedChoices: 0,
   };
 }
 
@@ -768,7 +768,7 @@ export function registerDelayed(fn: DelayedFn): number {
   DELAYED.push(fn);
   return DELAYED.length - 1;
 }
-export function addDelayed(g: GameState, d: Omit<DelayedEffect, "turnsLeft" | "timing"> & { turnsLeft?: number; timing?: 0 | 1 }) {
+export function addDelayed(g: GameState, d: Omit<DelayedEffect, "turnsLeft" | "timing"> & { turnsLeft?: number; timing?: 0 | 1 | 2 }) {
   if (d.kind === DelayedKind.Madness && d.targetUnit >= 0 && gs(g, d.targetUnit, S.Void) > 0) return; // 虚無:遅延狂気も0
   g.delayed.push({ turnsLeft: 1, timing: 0, ...d });
 }
@@ -778,7 +778,7 @@ export const DELAY_REVIVE_ID = registerDelayed((ctx, d) => {
   if (revive(ctx, d.targetUnit, F.calcHealOrShield(d.value, 0, 0, 0, false, gs(ctx.g, d.targetUnit, S.DeathMatch)))) addShield({ ...ctx, self: -1 }, d.targetUnit, 20);
 });
 
-function fireDelayed(g: GameState, side: Side, timing: 0 | 1) {
+function fireDelayed(g: GameState, side: Side, timing: 0 | 1 | 2) {
   const fire: DelayedEffect[] = [];
   g.delayed = g.delayed.filter((d) => {
     if (d.side !== side || d.timing !== timing) return true;
@@ -862,6 +862,7 @@ export function legalActions(g: GameState): Action[] {
     if (effCost(g, side, c) > p.ap) continue;
     const nCh = d.choices ?? 1;
     for (let ch = 0; ch < nCh; ch++) {
+      if (d.choiceOnce && c.usedChoices & (1 << ch)) continue;
       for (const t of targetsFor(g, side, self, specOf(d.target, ch, g, c))) out.push(pack(AK.PlayCard, i, t < 0 ? NO_T : t, ch));
     }
   }
@@ -919,6 +920,7 @@ function playCard(g: GameState, idx: number, args: PlayArgs) {
   } else {
     (ctx as Ctx & { cost: number }).cost = cost;
     d.play(ctx, args);
+    if (d.choiceOnce) c.usedChoices |= 1 << args.choice;
   }
   const ep = g.players[enemySide(side)];
   if (isAtk && self >= 0 && alive(g, self)) {
@@ -1088,6 +1090,8 @@ function startTurn(g: GameState) {
     }
     if (g.winner !== -1) return;
   }
+  // 実機 2026-12-14 C1:5枚ドロー → 遅延(遅延治癒など)→ 運命の札のターン開始時の効果(女王の戒律の重傷など)→ 遅延のデバフ解除(レーア 2①)
+  if (p.turnsTaken > 1) draw(g, side, 5);
   fireDelayed(g, side, 0);
   if (g.winner !== -1) return;
   for (const u of mine) {
@@ -1096,7 +1100,8 @@ function startTurn(g: GameState) {
     f?.fate?.onTurnStart?.({ ...ctx, self: u }, u);
     if (g.winner !== -1) return;
   }
-  if (p.turnsTaken > 1) draw(g, side, 5);
+  fireDelayed(g, side, 2);
+  if (g.winner !== -1) return;
   for (const h of p.hand.slice()) {
     const od = CARDS[h.origDefId];
     if (od.retain && od.retainTurnStart) od.retainTurnStart({ ...ctx, self: h.owner }, h);

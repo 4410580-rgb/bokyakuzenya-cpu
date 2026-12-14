@@ -17,7 +17,7 @@ const ambush = (ctx: Ctx) => ctx.g.players[ctx.side].cardsPlayed === 0;
 function splitAll(ctx: Ctx, total: number) {
   const es = enemies(ctx);
   if (!es.length) return;
-  const each = Math.floor(total / es.length);
+  const each = Math.ceil(total / es.length); // 1体ずつ切り上げ(実機 2026-12-14 A4:42÷4 → 11)
   for (const t of es) hit(ctx, t, each);
 }
 

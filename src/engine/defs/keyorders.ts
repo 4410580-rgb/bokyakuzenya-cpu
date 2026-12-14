@@ -19,7 +19,7 @@ function randomKOs(ctx: Ctx, n: number, except: string): number[] {
 function splitAll(ctx: Ctx, total: number) {
   const es = enemies(ctx);
   if (!es.length) return;
-  const each = Math.floor(total / es.length);
+  const each = Math.ceil(total / es.length); // 1体ずつ切り上げ(実機 2026-12-14 A4:42÷4 → 11)
   for (const t of es) hit(ctx, t, each);
 }
 const KO = (key: string, text: string, target: Parameters<typeof card>[0]["target"], play: Parameters<typeof card>[0]["play"], extra: Partial<Parameters<typeof card>[0]> = {}) =>
@@ -110,14 +110,15 @@ KO("神の御業", "遅延:味方1体に強化と堅固、蓄力3", "ally", (ctx
 });
 KO("すべてが彼女", "合計42ダメージを敵全員に均等に", "none", (ctx) => { splitAll(ctx, 42); });
 KO("海の祭", "敵1体に虚無", "enemy", (ctx, a) => { applyStatus(ctx.g, a.target, S.Void, 1); });
-KO("春の詩集", "献詩:敵全員にデバフの不思議な効果/味方全員にバフの不思議な効果/1枚引き行動力1。2回使え、最後は2回発動", "none", (ctx, a) => {
+// 実機 2026-12-14:3つの献詩は1度選んだら2度と選べない → 3回まで。3回目(最後の献詩)は2回発動。使うと相手の手札へ移り、選んだ物と回数は引き継ぐ
+KO("春の詩集", "献詩:敵全員にデバフの不思議な効果/味方全員にバフの不思議な効果/1枚引き行動力1。同じ献詩は1度だけ、3回目(最後)は2回発動", "none", (ctx, a) => {
   const twice = ctx.card && ctx.card.usesLeft === 1;
   for (let k = 0; k < (twice ? 2 : 1); k++) {
     if (a.choice === 0) for (const t of enemies(ctx)) applyMystery(ctx.g, t, false);
     else if (a.choice === 1) for (const u of allies(ctx)) applyMystery(ctx.g, u, true);
     else { draw(ctx.g, ctx.side, 1); p(ctx).ap += 1; }
   }
-}, { uses: 2, choices: 3, choiceLabels: ["敵全員にデバフ", "味方全員にバフ", "1枚引き行動力1"] });
+}, { uses: 3, choices: 3, choiceOnce: true, choiceLabels: ["敵全員にデバフ", "味方全員にバフ", "1枚引き行動力1"] });
 KO("扉の彼方の真実", "味方1体が、敵の手札の行動力消費が最も高いスキルのコピーを2枚獲得(消費-2)", "ally", (ctx, a) => {
   const eh = ctx.g.players[enemySide(ctx.side)].hand.filter((c) => CARDS[c.defId].kind === "skill");
   if (!eh.length) return;

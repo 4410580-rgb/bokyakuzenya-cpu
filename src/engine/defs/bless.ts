@@ -12,7 +12,7 @@ const enemies = (ctx: Ctx) => livingOf(ctx.g, enemySide(ctx.side));
 const allies = (ctx: Ctx) => livingOf(ctx.g, ctx.side);
 const lost = (ctx: Ctx, u = ctx.self) => gu(ctx.g, u, U.MaxHp) - gu(ctx.g, u, U.Hp);
 const DELAY_HEAL = registerDelayed((ctx, d) => { heal(ctx, d.targetUnit, d.value); });
-const DELAY_CLEANSE_HEAL = registerDelayed((ctx, d) => { cleanse(ctx, ctx.g, d.targetUnit, "debuff"); heal(ctx, d.targetUnit, d.value); });
+const DELAY_CLEANSE = registerDelayed((ctx, d) => { cleanse(ctx, ctx.g, d.targetUnit, "debuff"); });
 const DELAY_DRAW = registerDelayed((ctx, d) => { draw(ctx.g, ctx.side, d.value); });
 
 // ---- ドール ----
@@ -47,7 +47,11 @@ char({ key: "カレン", name: "カレン", attr: "祝福", hp: 83, skills: ["�
 
 // ---- レーア ----
 card({ key: "レーア/2①", name: "レーア2①", kind: "skill", cost: 2, target: "ally", text: "遅延:味方1体のデバフ解除、30回復",
-  play(ctx, a) { addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Heal, sourceUnit: ctx.self, targetUnit: a.target, effectId: DELAY_CLEANSE_HEAL, value: 30 }); } });
+  // 実機 2026-12-14:回復30(遅延治癒)→ 女王の戒律の重傷 → デバフ解除 の順。回復と解除を分けて入れる
+  play(ctx, a) {
+    addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Heal, sourceUnit: ctx.self, targetUnit: a.target, effectId: DELAY_HEAL, value: 30 });
+    addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Other, sourceUnit: ctx.self, targetUnit: a.target, effectId: DELAY_CLEANSE, value: 0, timing: 2 });
+  } });
 card({ key: "レーア/1", name: "レーア1", kind: "skill", cost: 1, target: "none", text: "行動力上限+1、狂気20",
   play(ctx) { const p = ctx.g.players[ctx.side]; p.apMax = Math.min(10, p.apMax + 1); gainMadness(ctx.g, ctx.self, 20); } });
 card({ key: "レーア/2②", name: "レーア2②", kind: "skill", cost: 2, target: "none", text: "遅延:味方全員を20回復",

@@ -95,6 +95,7 @@ export interface CardInst {
   buriedPainSide: number;
   powerPctMod: number; // 青石の玉座など
   bonusDmg: number; // 連鎖する剣技など
+  usedChoices: number; // 使った選択肢のビット(春の詩集の献詩:1度選んだ物は2度と選べない)
 }
 
 export const enum DelayedKind {
@@ -105,7 +106,7 @@ export const enum DelayedKind {
 
 export interface DelayedEffect {
   side: Side; // どちらのターンで発火するか
-  timing: 0 | 1; // 0 = ターン開始、1 = ターン終了
+  timing: 0 | 1 | 2; // 0 = ターン開始(5枚ドローの後)、1 = ターン終了、2 = ターン開始の運命の札の効果の後(レーア 2① のデバフ解除)
   turnsLeft: number;
   kind: DelayedKind;
   sourceUnit: number;
@@ -201,6 +202,7 @@ export interface CardDef {
   retain?: boolean; // 保有(手札で働く)。hook は常に CARDS[origDefId] を見る
   unplayable?: boolean; // 自分では使えない(変化前の保有カードなど)
   choices?: number; // 選択肢の数(既定 1)
+  choiceOnce?: boolean; // 1度選んだ選択肢は2度と選べない(春の詩集)
   choiceLabels?: string[];
   text?: string; // 効果文(表示用)
   target: TargetSpec | ((choice: number, g: GameState, c: CardInst) => TargetSpec);
