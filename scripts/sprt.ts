@@ -17,6 +17,8 @@ const opt = (k: string, d: string) => { const i = process.argv.indexOf(k); retur
 const out = opt("--out", "data/sprt.jsonl");
 const [pk, pn] = opt("--part", "0/1").split("/").map(Number);
 const maxPairs = Number(opt("--max", "150")), start = Number(opt("--start", "0"));
+// --fixed:途中で打ち切らずに決めた数だけ回す(GitHub の機械で台を分けて回す時。判定は scripts/sprt-judge.ts でまとめて)
+const fixed = process.argv.includes("--fixed");
 
 type Bot = (g: GameState) => Action;
 function bot(spec: string): Bot {
@@ -32,7 +34,7 @@ function bot(spec: string): Bot {
     pwBase: o.pw ? Number(o.pw.split("/")[0]) : undefined, pwMul: o.pw ? Number(o.pw.split("/")[1]) : undefined,
     rolloutMode: (o.rollout as "greedy" | "softmax") ?? undefined,
     cPuct: o.c ? Number(o.c) : undefined, valueScale: o.scale ? Number(o.scale) : undefined,
-    horizon: (o.h as "v1" | "v2") ?? undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined,
+    horizon: (o.h as "v1" | "v2" | "v3") ?? undefined, prior: (o.prior as "v1" | "hold") ?? undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined,
     valueModel: (o.value as "hand" | "blend") ?? undefined,
   };
   if (o.reuse === "0") return (g) => puctMove(g, opts);
@@ -65,7 +67,7 @@ for (let p = start; p < start + maxPairs; p++) {
   if (p % pn !== pk) continue;
   const all = readAll();
   const j = judge(all);
-  if (j.verdict) { console.log(`判定済み:${j.verdict} W=${j.W} L=${j.L} 1-1=${j.D} LLR=${j.llr.toFixed(2)}`); break; }
+  if (j.verdict && !fixed) { console.log(`判定済み:${j.verdict} W=${j.W} L=${j.L} 1-1=${j.D} LLR=${j.llr.toFixed(2)}`); break; }
   const done = all.get(p) ?? [];
   const team: Team = randomTeam(60000 + p);
   for (const gi of [0, 1]) {

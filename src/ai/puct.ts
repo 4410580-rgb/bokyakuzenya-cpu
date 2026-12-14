@@ -29,8 +29,13 @@ export interface SearchBudget {
   /** Progressive Widening:K = base + mul·√N(既定 6・2。Neon C0 の案は 4・1.5) */
   pwBase?: number;
   pwMul?: number;
-  /** rollout の長さ:v2(木が相手の番に入っていれば今のターンだけ)| v1(葉が自分の番なら常に自分+相手の2ターン)。既定 v1 */
-  horizon?: "v1" | "v2";
+  /**
+   * rollout の長さ:v2(木が相手の番に入っていれば今のターンだけ)| v1(葉が自分の番なら常に自分+相手の2ターン)|
+   * v3(ターン境界:EndTurn で手番が移った葉は rollout せずすぐ評価、手番の途中の葉はその手番の終わりまでだけ。相手のターンは木が読む。Carbon B0)。既定 v1
+   */
+  horizon?: "v1" | "v2" | "v3";
+  /** 事前確率と rollout の方策:v1(0コストに加点・行動力を残した EndTurn を強く罰する・rollout で行動力が残っていれば EndTurn しない)| hold(温存を落とさない。Carbon B0)。既定 v1 */
+  prior?: "v1" | "hold";
   /** 葉の価値:hand(ヒューリスティック評価の evaluate)| blend(0.7×学習済み+0.3×ヒューリスティック評価。Neon C0 [Q3])。既定 blend(学習済みが無ければ hand) */
   valueModel?: "hand" | "blend";
   /** マリガン:何ターン目の終わりまで見るか(既定 1。2 は Neon C0 の M1 案) */
@@ -86,10 +91,11 @@ export function actionSemKey(g: GameState, a: Action): number {
 }
 
 // ---------- clone なしの速い点数(事前確率と rollout の方策) ----------
+let holdPrior = false;
 export function actionPrior(g: GameState, a: Action): number {
   const k = aKind(a);
   const p = g.players[g.active];
-  if (k === AK.EndTurn) return p.ap > 0 ? -0.5 * p.ap : 0.3;
+  if (k === AK.EndTurn) return p.ap > 0 ? (holdPrior ? -0.15 : -0.5) * p.ap : 0.3;
   if (k === AK.Burst) return 2.5;
   if (k !== AK.PlayCard) return 0;
   const c = p.hand[aIndex(a)];
@@ -97,7 +103,7 @@ export function actionPrior(g: GameState, a: Action): number {
   const t = aTarget(a);
   let s = 0.6;
   const cost = effCost(g, g.active as Side, c);
-  if (cost === 0) s += 0.3;
+  if (cost === 0 && !holdPrior) s += 0.3;
   if (d.kind === "fate") s += t >= 0 && gu(g, t, U.FateDefId) === 0 ? 1.2 : -1.5;
   else if (d.kind === "keyOrder") s += 0.2;
   if (t >= 0 && (t >> 2) !== g.active && alive(g, t)) {
@@ -143,7 +149,11 @@ function select(node: PuctNode, cands: Cand[], mine: boolean, o: SelOpts): Cand 
   // Progressive Widening:P の上位 K 本
   const K = Math.min(cands.length, o.pwBase + Math.floor(o.pwMul * Math.sqrt(node.n)));
   let pool = cands;
-  if (K < cands.length) pool = cands.slice().sort((x, y) => y.p - x.p).slice(0, K);
+  if (K < cands.length) {
+    pool = cands.slice().sort((x, y) => y.p - x.p).slice(0, K);
+    // hold:EndTurn は常に候補に残す(手札が多い時に温存の選択肢が枝刈りされないように。Carbon B0)
+    if (holdPrior) { const end = cands.find((c) => aKind(c.a) === AK.EndTurn); if (end && !pool.includes(end)) pool.push(end); }
+  }
   let sumN = 0, sumW = 0;
   for (const c of pool) { sumN += c.e.n; sumW += c.e.w; }
   const parentQ = sumN > 0 ? (mine ? sumW / sumN : -sumW / sumN) : 0;
@@ -170,7 +180,7 @@ function softmaxInto(xs: number[]): void {
 
 function rolloutPickSoftmax(g: GameState, acts: Action[], rs: { v: number }): Action {
   if (acts.length === 1) return acts[0];
-  const ls = acts.map((a) => actionPrior(g, a) * 2);
+  const ls = acts.map((a) => actionPrior(g, a) * (holdPrior ? 1 : 2));
   softmaxInto(ls);
   rs.v = nextU32(rs.v);
   let r = (rs.v >>> 0) / 4294967296;
@@ -184,7 +194,7 @@ function rolloutPick(g: GameState, acts: Action[], rs: { v: number }): Action {
   const ap = g.players[g.active].ap;
   let best = acts[0], bestS = -Infinity, second = acts[0], secondS = -Infinity;
   for (const a of acts) {
-    if (aKind(a) === AK.EndTurn && ap > 0) continue;
+    if (aKind(a) === AK.EndTurn && ap > 0 && !holdPrior) continue;
     const s = actionPrior(g, a);
     if (s > bestS) { second = best; secondS = bestS; best = a; bestS = s; }
     else if (s > secondS) { second = a; secondS = s; }
@@ -240,6 +250,8 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
   // 既定は blend(SPRT でヒューリスティック評価に W29 L10・LLR 3.06 で採用。2026-12-14 08:5x)
   blendValue = (budget.valueModel ?? "blend") === "blend" && hasLearnedValue;
   const soft = (budget.rolloutMode ?? "softmax") === "softmax";
+  holdPrior = budget.prior === "hold";
+  const horizon = budget.horizon ?? "v1";
   const oppTurn = budget.rolloutOppTurn ?? true;
   const w = budget.weights ?? DEFAULT_WEIGHTS;
   const scale = budget.valueScale ?? 250;
@@ -267,11 +279,16 @@ export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoo
       const mine = g.active === me;
       const c = select(node, cands, mine, sel);
       path.push(c.e);
+      const before = g.active;
       step(g, c.a);
       if (!c.e.child) {
         c.e.child = newNode();
         nodes.push(c.e.child);
-        if (g.winner === -1) rollout(g, me, oppTurn, (budget.horizon ?? "v1") === "v1" ? -1 : truth.turn, budget.rolloutExtend ?? false, soft, rs);
+        if (g.winner === -1) {
+          // v3:手番が移った(EndTurn など)葉はそのまま評価。手番の途中ならその手番の終わりまでだけ rollout
+          if (horizon === "v3") { if (g.active === before) rollout(g, me, false, truth.turn, false, soft, rs); }
+          else rollout(g, me, oppTurn, horizon === "v1" ? -1 : truth.turn, budget.rolloutExtend ?? false, soft, rs);
+        }
         value = leafValue(g, me, w, scale);
         break;
       }

@@ -21,6 +21,7 @@ export interface EvalWeights {
   tauntHold: number; // 手札の挑発のカード(2まで)×将来の脅威(取っておく価値。既定 0=学習した Value に任せる)
   tauntActiveBig: number; // 付いている挑発×挑発役の固さ×今の脅威(盤面の事実)
   tauntActiveSmall: number; // 付いている挑発の有無(既定 0)
+  tempo: number; // 手番のテンポ:評価する side の手番なら +、相手の手番なら -(自分の EndTurn 直後と相手の EndTurn 直後が同じ木に混ざる時の水平線効果を防ぐ。Carbon B0)
   win: number;
 }
 
@@ -50,6 +51,7 @@ export const DEFAULT_WEIGHTS: EvalWeights = {
   tauntHold: 0,
   tauntActiveBig: 10,
   tauntActiveSmall: 0,
+  tempo: 30,
   win: 100000,
 };
 
@@ -101,6 +103,7 @@ export function evaluate(g: GameState, side: Side, w: EvalWeights = DEFAULT_WEIG
   for (const u of unitsOf(enemySide(side))) {
     if (alive(g, u) && gu(g, u, U.Madness) >= 100 && gs(g, u, S.Coma) === 0) v -= w.burstThreat;
   }
+  v += (g.active === side ? 1 : -1) * (w.tempo ?? 0);
   void CHAR_LIST;
   return v;
 }
