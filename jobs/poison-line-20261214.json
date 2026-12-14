@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/poison-line.ts {n} {start} --k 8 --out {out}", "shards": 20, "per": 200}
