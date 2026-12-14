@@ -19,20 +19,27 @@ const DIM = DENSE_DIMS + 2 * NC; // 密 + 自分の最後のスキル + 相手�
 
 type Row = { x: Float32Array; ls: number; lso: number; y: number; game: number };
 const rows: Row[] = [];
+let broken = 0;
 for (const f of files) for (const l of readFileSync(f, "utf8").split("\n")) {
   if (!l) continue;
   const r = JSON.parse(l);
   if (r.winner !== 0 && r.winner !== 1) continue;
   if (!r.actions) continue; // v1(特徴量だけの古い形)は使わない
   const g = newGame(r.teams, r.seed, r.firstSide);
-  for (const a of r.actions as number[]) {
-    const ended = g.phase === 0 && !g.pending && aKind(a) === AK.EndTurn;
-    step(g, a);
-    if (ended && g.winner === -1) for (const side of [0, 1] as Side[]) {
-      rows.push({ x: denseFeatures(g, side), ls: g.players[side].lastSkillDefId, lso: g.players[side ^ 1].lastSkillDefId, y: side === r.winner ? 1 : 0, game: r.id + (f.includes("-b") ? 1e6 : 0) });
+  // engine を直した後は、古いログの手が再生できない事がある(その試合は途中までで捨てる。2026-12-14 23:4x C)
+  const got: Row[] = [];
+  try {
+    for (const a of r.actions as number[]) {
+      const ended = g.phase === 0 && !g.pending && aKind(a) === AK.EndTurn;
+      step(g, a);
+      if (ended && g.winner === -1) for (const side of [0, 1] as Side[]) {
+        got.push({ x: denseFeatures(g, side), ls: g.players[side].lastSkillDefId, lso: g.players[side ^ 1].lastSkillDefId, y: side === r.winner ? 1 : 0, game: r.id + (f.includes("-b") ? 1e6 : 0) });
+      }
     }
-  }
+  } catch { broken++; continue; }
+  rows.push(...got);
 }
+if (broken) console.log(`再生できなかった試合 ${broken}(engine の直しで手がずれた。捨てた)`);
 // 出現の少ない最後のスキルは使わない
 const cnt = new Map<number, number>();
 for (const r of rows) { cnt.set(r.ls, (cnt.get(r.ls) ?? 0) + 1); cnt.set(-r.lso - 1, (cnt.get(-r.lso - 1) ?? 0) + 1); }
