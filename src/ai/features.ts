@@ -1,13 +1,51 @@
 // Value 学習の特徴量(Neon C0 [Q3] step1・[Q4] 1)。side から見た「自分−相手」の密な特徴量と、ターンをまたぐ準備のスパースな特徴量。
 // 学習はターン終了直後の局面だけ(残りの行動力が中途半端な局面を混ぜない)
-import { gu, gs, alive, unitsOf, enemySide, CARDS, U, S, DelayedKind, type GameState, type Side } from "../engine/index.ts";
+import { gu, gs, alive, unitsOf, enemySide, CARDS, CHAR_LIST, U, S, DelayedKind, effCost, type GameState, type Side } from "../engine/index.ts";
 import { tauntFeatures } from "./taunt.ts";
+import { FATE_TIER, TIER_WEIGHT, UNKNOWN_TIER_WEIGHT } from "./tiers.ts";
 
 /** 状態のうち公開の物(内部フラグは除く) */
 export const PUBLIC_ST = S.ApBorrow + 1; // = 34
 
 const SIDE_DIMS = 14 + PUBLIC_ST;
-export const DENSE_DIMS = SIDE_DIMS + 9; // 自分−相手の差 + 手番まわり + 最後のスキルのコスト(自分・相手)+ 挑発の3つ(自分−相手)
+const HOLD_DIMS = 9;
+export const DENSE_DIMS = SIDE_DIMS + 9 + HOLD_DIMS; // 自分−相手の差 + 手番まわり + 最後のスキルのコスト(自分・相手)+ 挑発の3つ(自分−相手)+ 取っておく価値の事実と交差項(自分−相手)
+
+/**
+ * 取っておく価値の事実と交差項(Carbon B0 Phase C。重みは手で決めず学習に任せる。全て EndTurn 直後の確定盤面で取る)
+ * [0コストの札, キーオーダー(派生でない), 後の先の有無, 低コストの攻撃(消費1以下), 最大ライフから15以上減っている味方,
+ *  後の先×重い札(消費4以上), 低コストの攻撃×減っている味方, 運命の札のティアの合計(付いている物+手札), 環行・ラモンナの次に拾う2枚]
+ */
+function holdFeat(g: GameState, side: Side, out: Float32Array) {
+  const p = g.players[side];
+  let zero = 0, ko = 0, sen = 0, lowAtk = 0, heavy = 0, fateTier = 0;
+  const tierOf = (id: number) => { const t = FATE_TIER[CARDS[id]?.key]; return t ? TIER_WEIGHT[t] : UNKNOWN_TIER_WEIGHT; };
+  for (const c of p.hand) {
+    const d = CARDS[c.defId];
+    const cost = effCost(g, side, c);
+    if (d.kind === "fate") { fateTier += tierOf(c.defId); continue; }
+    if (cost === 0) zero++;
+    if (d.kind === "keyOrder" && !d.derived) { ko++; if (d.key === "後の先") sen = 1; }
+    if ((d.kind === "attack" || d.asAttack) && cost <= 1) lowAtk++;
+    if (typeof d.cost === "number" && d.cost >= 4) heavy++;
+  }
+  let hurt = 0, ram = 0;
+  for (const u of unitsOf(side)) {
+    if (!alive(g, u)) continue;
+    if (gu(g, u, U.MaxHp) - gu(g, u, U.Hp) >= 15) hurt++;
+    const f = gu(g, u, U.FateDefId);
+    if (f) fateTier += tierOf(f);
+    if (CHAR_LIST[g.charIds[u]]?.key === "環行・ラモンナ") {
+      // 狂気解放で拾うのは直近2件のスキル:その基礎コストの合計(履歴が汚れていると安い札を拾う)
+      const sh = p.skillHistory;
+      let pick = 0;
+      for (let i = Math.max(0, sh.length - 2); i < sh.length; i++) { const c = CARDS[sh[i]]?.cost; if (typeof c === "number") pick += c; }
+      ram = Math.max(ram, (Math.min(100, gu(g, u, U.Madness)) / 100) * (pick / 8));
+    }
+  }
+  out[0] = zero / 3; out[1] = ko / 2; out[2] = sen; out[3] = lowAtk / 3; out[4] = hurt / 4;
+  out[5] = sen * heavy; out[6] = (lowAtk * hurt) / 4; out[7] = fateTier / 5; out[8] = ram;
+}
 
 function sideFeat(g: GameState, side: Side, out: Float32Array) {
   // 概算のスケールで割って揃える(L2 正則化が均一に効くように)
@@ -60,6 +98,10 @@ export function denseFeatures(g: GameState, side: Side): Float32Array {
   out[SIDE_DIMS + 6] = ta[0] - tb[0];
   out[SIDE_DIMS + 7] = ta[1] - tb[1];
   out[SIDE_DIMS + 8] = ta[2] - tb[2];
+  // 取っておく価値(Carbon B0 Phase C)。末尾に足したので、古い重みはここが0のまま使える
+  const ha = new Float32Array(HOLD_DIMS), hb = new Float32Array(HOLD_DIMS);
+  holdFeat(g, side, ha); holdFeat(g, enemySide(side), hb);
+  for (let i = 0; i < HOLD_DIMS; i++) out[SIDE_DIMS + 9 + i] = ha[i] - hb[i];
   return out;
 }
 
