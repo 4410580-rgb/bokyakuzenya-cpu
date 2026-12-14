@@ -39,6 +39,7 @@ function snapshot(g: GameState): Snap {
 }
 
 let lastTurn = -1, k = 0, flushed = 0;
+const actions: number[] = [];
 const flush = () => { for (; flushed < g.log!.length; flushed++) items.push(g.log![flushed]); };
 while (g.winner === -1 && k < 3000) {
   if (g.turn !== lastTurn && g.phase === 0) { flush(); items.push(snapshot(g)); lastTurn = g.turn; }
@@ -46,12 +47,13 @@ while (g.winner === -1 && k < 3000) {
   if (aKind(a) === AK.Mulligan) g.log!.push({ turn: g.turn, side: g.active, depth: 0, text: `マリガン:最初の5枚から ${[0, 1, 2, 3, 4].filter((i) => aIndex(a) & (1 << i)).length} 枚を戻す` });
   else if (aKind(a) === AK.EndTurn) g.log!.push({ turn: g.turn, side: g.active, depth: 0, text: "(ターン終了を選ぶ)" });
   void aTarget;
+  actions.push(a);
   step(g, a); k++;
 }
 flush();
 items.push(snapshot(g));
 const meta = {
-  seed, iters, winner: g.winner, turns: g.turn, firstSide: g.firstSide,
+  seed, iters, winner: g.winner, turns: g.turn, firstSide: g.firstSide, actions,
   teams: teams.map((t, i) => ({ side: i === 0 ? "A" : "B", ...t })),
 };
 writeFileSync(out, JSON.stringify({ meta, items }));
