@@ -10,6 +10,32 @@ export const REMOVABLE_BUFFS_LIST = REMOVABLE_BUFFS as S[];
 import * as F from "./rules/formulas.ts";
 import { nextU32 } from "./rng.ts";
 
+// ---------- 動きの記録(g.log がある時だけ) ----------
+const STATUS_NAME: Record<number, string> = {
+  [S.Taunt]: "挑発", [S.Charge]: "蓄力", [S.Vulnerable]: "軟化", [S.Sturdy]: "堅固", [S.Empower]: "強化", [S.Weaken]: "倦怠",
+  [S.WeakPoint]: "弱点", [S.SpecialEff]: "特効", [S.TempSpecialEff]: "一時的な特効", [S.SpecialEffDown]: "特効減少", [S.Strength]: "力",
+  [S.Barrier]: "バリア", [S.Counter]: "反撃", [S.Paralyze]: "麻痺", [S.FullParalyze]: "完全麻痺", [S.Entangle]: "纏着", [S.Poison]: "毒",
+  [S.Bleed]: "出血", [S.Coma]: "昏睡", [S.ComaResist]: "昏睡耐性", [S.Slow]: "鈍化", [S.Grief]: "重傷", [S.Void]: "虚無",
+  [S.Countdown]: "カウントダウン", [S.BlissfulSleep]: "極上の睡眠", [S.SinMark]: "罪の印", [S.OnceInLifetime]: "一期一会", [S.Growth]: "成長",
+  [S.FeatherSeed]: "羽の種", [S.Confusion]: "認知錯乱", [S.CardInhibit]: "カード阻害", [S.MadnessSeal]: "狂気封印", [S.DeathMatch]: "死闘",
+  [S.ApBorrow]: "行動力の前借り",
+};
+let logDepth = 0;
+export const statusName = (s: number) => STATUS_NAME[s] ?? `内部${s}`;
+export function unitName(g: GameState, u: number): string {
+  if (u < 0) return "プレイヤー";
+  return `${u < 4 ? "A" : "B"}${(u & 3) + 1}${CHAR_LIST[g.charIds[u]].name}`;
+}
+export function L(g: GameState, text: string) {
+  if (g.log) g.log.push({ turn: g.turn, side: g.active, depth: logDepth, text });
+}
+export function Lin<T>(g: GameState, text: string, fn: () => T): T {
+  if (!g.log) return fn();
+  L(g, text);
+  logDepth++;
+  try { return fn(); } finally { logDepth--; }
+}
+
 // ---------- 基本の読み書き ----------
 export const sideOf = (u: number): Side => (u >> 2) as Side;
 export const slotOf = (u: number) => u & 3;
@@ -126,6 +152,7 @@ function clonePlayer(p: PlayerState): PlayerState {
 export function cloneGame(g: GameState): GameState {
   return {
     ...g,
+    log: undefined,
     charIds: g.charIds.slice(), u: g.u.slice(), st: g.st.slice(),
     players: [clonePlayer(g.players[0]), clonePlayer(g.players[1])],
     delayed: g.delayed.map((d) => ({ ...d })),
@@ -210,13 +237,16 @@ export function applyStatus(g: GameState, u: number, s: S, n: number) {
   const m = STATUS[s];
   if (m.opposite !== undefined && gs(g, u, m.opposite) > 0) {
     ss(g, u, m.opposite, 0); // 相殺
+    L(g, `${unitName(g, u)}:${statusName(s)}と${statusName(m.opposite)}が相殺して両方消えた`);
     return;
   }
   if (s === S.Bleed || s === S.Poison) n = F.dotPoints(n, gs(g, u, S.Vulnerable) > 0, gs(g, u, S.WeakPoint) > 0, gs(g, u, S.Sturdy) > 0);
   let v = gs(g, u, s) + n;
   if (s === S.Barrier) v = Math.min(v, Math.max(gs(g, u, S.Barrier), F.barrierCap(gs(g, u, S.DeathMatch))));
   else if (m.max > 0) v = Math.min(v, m.max);
+  const before = gs(g, u, s);
   ss(g, u, s, v);
+  L(g, `${unitName(g, u)}:${statusName(s)} ${before}→${v}`);
   if (s === S.Taunt) {
     for (const o of unitsOf(sideOf(u))) if (o !== u) ss(g, o, S.Taunt, 0);
   } else if (s === S.Grief) {
@@ -238,6 +268,7 @@ export function cleanse(ctx: Ctx | null, g: GameState, u: number, kind: "buff" |
     if (v <= 0) continue;
     if (s === S.FeatherSeed) { su(g, u, U.MaxHp, gu(g, u, U.MaxHp) - v); su(g, u, U.Hp, Math.min(gu(g, u, U.Hp), gu(g, u, U.MaxHp))); }
     ss(g, u, s, 0); n++;
+    L(g, `${unitName(g, u)}:${statusName(s)}(${v})を解除`);
   }
   if (kind === "debuff") {
     const f = fateActive(g, u);
@@ -278,16 +309,18 @@ export function applyMystery(g: GameState, u: number, buff: boolean) {
 // ---------- 狂気 ----------
 export function gainMadness(g: GameState, u: number, n: number): number {
   if (!alive(g, u) || n <= 0) return 0;
-  if (gs(g, u, S.Void) > 0) return 0;
+  if (gs(g, u, S.Void) > 0) { L(g, `${unitName(g, u)}:狂気+${n} は虚無で0`); return 0; }
   const cur = gu(g, u, U.Madness);
   const v = Math.min(100, cur + n);
   su(g, u, U.Madness, v);
+  if (v !== cur) L(g, `${unitName(g, u)}:狂気 ${cur}→${v}`);
   return v - cur;
 }
 export function loseMadness(g: GameState, u: number, n: number): number {
   const cur = gu(g, u, U.Madness);
   const v = Math.max(0, cur - n);
   su(g, u, U.Madness, v);
+  if (v !== cur) L(g, `${unitName(g, u)}:狂気 ${cur}→${v}`);
   return cur - v;
 }
 
@@ -378,10 +411,11 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   }
 
   let final: number;
+  let note = "";
   if (!active) final = b;
   else {
     const isAtk = (ctx.src & SourceKind.Attack) !== 0;
-    final = F.calcDamage({
+    const fx: F.DamageFactors = {
       base: b + (o.flat ?? 0),
       strength: s >= 0 ? gs(g, s, S.Strength) : 0,
       effPts: effPtsOf(g, s),
@@ -398,7 +432,31 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
       // 私的な休息の2倍・貫通先への倍率は攻撃側の切り上げの後(受ける側の段)。2倍はその1回で最初に当たる1体だけ(実機 2026-12-14 v2 A1⑥)
       postMulPct: mulPct * (s >= 0 && gs(g, s, S.PrivateRestNext2x) > 0 ? 2 : 1),
       preScaled: o.preScaled,
-    });
+    };
+    final = F.calcDamage(fx);
+    if (g.log) {
+      const parts: string[] = [];
+      if (fx.strength) parts.push(`力${fx.strength}`);
+      if (fx.effPts) parts.push(`特効${fx.effPts}`);
+      if (fx.upPct) parts.push(`+${fx.upPct}%`);
+      if (fx.downEffPts) parts.push(`特効減少${fx.downEffPts}`);
+      if (fx.empower) parts.push("強化");
+      if (fx.weaken) parts.push("倦怠");
+      if (fx.chargePts) parts.push(`蓄力${fx.chargePts}`);
+      if (fx.confusionPct) parts.push(`認知錯乱-${fx.confusionPct}%`);
+      if (fx.extraMulPct !== 100) parts.push(`×${fx.extraMulPct}%`);
+      const post: string[] = [];
+      if ((fx.postMulPct ?? 100) !== 100) post.push(`×${fx.postMulPct}%`);
+      if (fx.vulnerable) post.push("軟化");
+      if (fx.sturdy) post.push("堅固");
+      if (fx.weakPoint) post.push("弱点");
+      const atkVal = fx.preScaled ? fx.base : F.attackSide(fx);
+      note = `基礎${fx.base}${fx.preScaled ? "(均等に分けた後)" : ""}${parts.length ? "[" + parts.join("・") + "]" : ""}→表示${atkVal}${post.length ? "[" + post.join("・") + "]" : ""}→${final}`;
+    }
+  }
+  if (g.log) {
+    const kn = ["", "麻痺", "纏着", "毒", "昏睡", "麻痺・毒", "持続(毒・出血など)", "反撃"][kind];
+    L(g, `${unitName(g, s)}→${unitName(g, t)}:${kn ? kn + "ダメージ " : "ダメージ "}${active ? note : final}${gs(g, t, S.Barrier) > 0 && active ? "(バリアで0)" : ""}`);
   }
   r.final += final;
   if (active && s >= 0 && gs(g, s, S.PrivateRestNext2x) > 0) ss(g, s, S.PrivateRestNext2x, 0);
@@ -427,6 +485,7 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
   su(g, t, U.Hp, hp - lost);
   r.dealt += absorbed + lost;
   r.hpLost += lost;
+  if (g.log && (absorbed || lost)) L(g, `${unitName(g, t)}:${absorbed ? `シールド -${absorbed}(残り${gu(g, t, U.Shield)})・` : ""}ライフ ${hp}→${gu(g, t, U.Hp)}/${gu(g, t, U.MaxHp)}`);
   if (ctx.src & SourceKind.Attack && s >= 0) { atkAcc.dealt += absorbed + lost; atkAcc.hits++; }
   if (lost > 0) fateOf(g, t)?.onLoseLife?.(ctx, t, lost);
   const overkill = rest - lost;
@@ -580,6 +639,7 @@ export function loseLife(ctx: Ctx, u: number, n: number): number {
   const hp = gu(g, u, U.Hp);
   const lost = Math.min(hp, n);
   su(g, u, U.Hp, hp - lost);
+  L(g, `${unitName(g, u)}:ライフを${n}失う ${hp}→${hp - lost}`);
   const mul = fateOf(g, u)?.madnessOnLoseLifeMul ?? 1;
   gainMadness(g, u, mul * F.madnessFromDamage(lost, gu(g, u, U.MaxHp))); // ライフを失っても狂気が入る(仮決め・ミューズ確認)
   if (gu(g, u, U.Hp) <= 0) { tryDie(ctx, u, -1); return lost; }
@@ -590,6 +650,7 @@ export function loseLife(ctx: Ctx, u: number, n: number): number {
 /** 罪の印の発動:最大ライフを点数分減らし、あふれたライフを切り詰める(実機 2026-12-14:ダメージではない。シールド・バリアは関係しない) */
 export function sinMarkFire(g: GameState, u: number, n: number) {
   if (!alive(g, u) || n <= 0) return;
+  L(g, `${unitName(g, u)}:罪の印${n} 最大ライフ ${gu(g, u, U.MaxHp)}→${Math.max(1, gu(g, u, U.MaxHp) - n)}`);
   su(g, u, U.MaxHp, Math.max(1, gu(g, u, U.MaxHp) - n));
   if (gu(g, u, U.Hp) > gu(g, u, U.MaxHp)) su(g, u, U.Hp, gu(g, u, U.MaxHp));
 }
@@ -605,6 +666,7 @@ function healRaw(g: GameState, u: number, n: number): number {
   const hp = gu(g, u, U.Hp), mx = gu(g, u, U.MaxHp);
   const v = Math.min(mx, hp + n);
   su(g, u, U.Hp, v);
+  L(g, `${unitName(g, u)}:回復${n} ライフ ${hp}→${v}/${mx}`);
   return v - hp;
 }
 export function heal(ctx: Ctx, u: number, base: number): number {
@@ -620,6 +682,7 @@ export function addShield(ctx: Ctx, u: number, base: number): number {
   const conf = ctx.self >= 0 && gs(g, ctx.self, S.Confusion) > 0 ? 15 + rand(g, 21) : 0;
   const n = F.calcHealOrShield(base, effPtsOf(g, ctx.self), upPctOf(ctx, ctx.self, Aspect.Shield), ctx.self >= 0 ? gs(g, ctx.self, S.SpecialEffDown) : 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch), conf, cardMulPct(ctx));
   su(g, u, U.Shield, gu(g, u, U.Shield) + n);
+  L(g, `${unitName(g, u)}:シールド+${n}(基礎${base}) → ${gu(g, u, U.Shield)}`);
   return n;
 }
 
@@ -637,6 +700,7 @@ export function addShieldFlat(g: GameState, u: number, n: number): number {
   if (!alive(g, u) || n <= 0) return 0;
   const v = F.calcHealOrShield(n, 0, 0, 0, gs(g, u, S.Grief) > 0, gs(g, u, S.DeathMatch));
   su(g, u, U.Shield, gu(g, u, U.Shield) + v);
+  L(g, `${unitName(g, u)}:シールド+${v}(補正なし・基礎${n}) → ${gu(g, u, U.Shield)}`);
   return v;
 }
 
@@ -662,6 +726,7 @@ function tryDie(ctx: Ctx, u: number, killer: number): boolean {
   const g = ctx.g;
   const f = fateActive(g, u);
   if (f?.fate?.onBeforeDeath && f.fate.onBeforeDeath(ctx, u)) {
+    L(g, `${unitName(g, u)}:死亡を抵抗(ライフ1)`);
     if (gu(g, u, U.Hp) <= 0) su(g, u, U.Hp, 1);
     return false;
   }
@@ -677,6 +742,7 @@ export function killUnit(ctx: Ctx, u: number): boolean {
 
 function kill(ctx: Ctx, u: number) {
   const g = ctx.g;
+  L(g, `★ ${unitName(g, u)} 死亡(狂気${gu(g, u, U.Madness)}は残る)`);
   const side = sideOf(u);
   const fateId = gs(g, u, S.FateDisabledThisTurn) > 0 ? 0 : gu(g, u, U.FateDefId);
   su(g, u, U.Alive, 0); su(g, u, U.Hp, 0); su(g, u, U.Shield, 0); // 狂気は残す(復活すると死ぬ前のまま。開発者 2026-12-14 09:32)
@@ -711,6 +777,7 @@ export function revive(ctx: Ctx, u: number, hp: number): boolean {
   su(g, u, U.MaxHp, gu(g, u, U.InitMaxHp)); // 最大ライフも初めの値に戻る(開発者 2026-12-14 09:33)
   su(g, u, U.Hp, Math.max(1, Math.min(hp, gu(g, u, U.MaxHp))));
   su(g, u, U.Shield, 0);
+  L(g, `★ ${unitName(g, u)} 復活 ライフ${gu(g, u, U.Hp)}(狂気${gu(g, u, U.Madness)})`);
   // そのすべてのカードを山札に戻す
   const p = g.players[sideOf(u)];
   for (const c of baseCardsOf(g, u)) p.deck.splice(rand(g, p.deck.length + 1), 0, c);
@@ -721,9 +788,11 @@ export function revive(ctx: Ctx, u: number, hp: number): boolean {
 export function checkWin(g: GameState) {
   if (g.winner !== -1) return;
   const a = livingOf(g, 0).length, b = livingOf(g, 1).length;
-  if (a === 0 && b === 0) g.winner = g.active; // 相打ちは手番の側の勝ち(実機 2026-12-14 v2 D2②:自傷の相打ちは使った側)
-  else if (a === 0) g.winner = 1;
+  if (a === 0 && b === 0) { g.winner = g.active; L(g, `■ 相打ち:手番の${g.active === 0 ? "A" : "B"}の勝ち`); return; }
+  // 相打ちは手番の側の勝ち(実機 2026-12-14 v2 D2②:自傷の相打ちは使った側)
+  if (a === 0) g.winner = 1;
   else if (b === 0) g.winner = 0;
+  if (g.winner !== -1) L(g, `■ ${g.winner === 0 ? "A" : "B"}の勝ち`);
 }
 
 // ---------- カードの出し入れ ----------
@@ -738,6 +807,7 @@ export function handLimit(g: GameState, side: Side): number {
 
 function rebuildDeck(g: GameState, side: Side) {
   const p = g.players[side];
+  L(g, `山札を作り直し(生きているキャラの5枚ずつ+戻る札${p.returnPool.length}枚)`);
   const d: CardInst[] = [];
   for (const u of livingOf(g, side)) d.push(...baseCardsOf(g, u));
   d.push(...p.returnPool);
@@ -758,6 +828,7 @@ export function draw(g: GameState, side: Side, n: number): CardInst[] {
     const c = p.deck.pop()!;
     p.hand.push(c);
     got.push(c);
+    if (g.log) L(g, `ドロー:${c.owner >= 0 ? unitName(g, c.owner) + "の" : ""}「${CARDS[c.defId].name}」(山札残り${p.deck.length})`);
     if (p.deck.length === 0) rebuildDeck(g, side); // 山札は0枚になった瞬間に作り直す(開発者 2026-12-14)
   }
   return got;
@@ -770,6 +841,7 @@ export function gainCard(g: GameState, side: Side, defId: number, owner: number,
   if (owner >= 0 && !alive(g, owner)) return null; // 死亡したキャラのカードは受け取らない
   const c = makeCard(g, defId, owner);
   c.costMod = costMod;
+  L(g, `手札に「${CARDS[defId].name}」を受け取る${owner >= 0 ? "(" + unitName(g, owner) + ")" : ""}`);
   // 効果で手札に入ったカードは相手に見えない(開発者 2026-12-14 09:30)。KnownToEnemy は付けない
   p.hand.push(c);
   return c;
@@ -857,6 +929,7 @@ function fireDelayed(g: GameState, side: Side, timing: 0 | 1 | 2, only?: (d: Del
   });
   for (const d of fire) {
     const ctx: Ctx = { g, side, self: d.sourceUnit >= 0 && alive(g, d.sourceUnit) ? d.sourceUnit : -1, card: null, src: SourceKind.Other };
+    if (g.log) L(g, `遅延の効果が発動(${["治癒", "狂気", "その他"][d.kind] ?? "その他"}${d.effectId === DELAY_REVIVE_ID ? "・活性の復活" : ""}・値${d.value}${d.targetUnit >= 0 ? "・" + unitName(g, d.targetUnit) : ""})`);
     DELAYED[d.effectId](ctx, d);
     if (g.winner !== -1) return;
   }
@@ -965,6 +1038,17 @@ export function srcKindOf(d: CardDef): SourceKind {
 }
 
 function playCard(g: GameState, idx: number, args: PlayArgs) {
+  if (!g.log) return playCardInner(g, idx, args);
+  const p = g.players[g.active];
+  const c = p.hand[idx];
+  const d = CARDS[c.defId];
+  const who = c.owner >= 0 ? unitName(g, c.owner) + "の" : "";
+  const kindName = d.kind === "keyOrder" ? "キーオーダー" : d.kind === "fate" ? "運命の札" : d.kind === "attack" ? "攻撃" : "スキル";
+  const tgt = args.target >= 0 ? ` → 対象 ${unitName(g, args.target)}` : "";
+  const ch = d.choiceOnce || args.choice ? ` 選択${args.choice + 1}` : "";
+  return Lin(g, `▶ ${who}${kindName}「${d.name}」 消費${effCost(g, g.active, c)}(行動力${p.ap}→${p.ap - effCost(g, g.active, c)})${tgt}${ch}`, () => playCardInner(g, idx, args));
+}
+function playCardInner(g: GameState, idx: number, args: PlayArgs) {
   const side = g.active;
   const p = g.players[side];
   const c = p.hand[idx];
@@ -1073,6 +1157,7 @@ function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number, gunshot = fal
   ss(g, u, S.BlissfulSleep, 0);
   // 外れた札は基本は消える。デッキに登録した札が一発の銃声で飛ばされた時だけ、持ち主側の次の山札に戻る(実機 2026-12-14 v2 N3)
   const old = gu(g, u, U.FateDefId);
+  if (g.log) L(g, `${unitName(g, u)}:運命の札「${CARDS[c.defId].name}」を装備${old ? `(「${CARDS[old].name}」は外れて${gunshot && gu(g, u, U.FateRegistered) ? "次の山札へ" : "消える"})` : ""}`);
   if (old && gunshot && gu(g, u, U.FateRegistered)) { const r = makeCard(g, old, -1); r.flags |= CardFlag.Registered; g.players[sideOf(u)].returnPool.push(r); }
   su(g, u, U.FateDefId, c.defId);
   su(g, u, U.FateRegistered, c.flags & CardFlag.Registered && CARDS[c.defId] === CARDS[c.origDefId] ? 1 : 0);
@@ -1082,6 +1167,10 @@ function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number, gunshot = fal
 }
 
 function doBurst(g: GameState, u: number, args: PlayArgs) {
+  if (!g.log) return doBurstInner(g, u, args);
+  return Lin(g, `▶ ${unitName(g, u)}の狂気解放${args.target >= 0 ? " → 対象 " + unitName(g, args.target) : ""}`, () => doBurstInner(g, u, args));
+}
+function doBurstInner(g: GameState, u: number, args: PlayArgs) {
   const side = g.active;
   su(g, u, U.Madness, 0);
   const ctx: Ctx = { g, side, self: u, card: null, src: SourceKind.Burst };
@@ -1136,6 +1225,8 @@ function startTurn(g: GameState) {
     g.round++;
     if (g.round === 8 || g.round === 9) for (let u = 0; u < 8; u++) ss(g, u, S.DeathMatch, Math.min(2, gs(g, u, S.DeathMatch) + 1));
   }
+  L(g, `===== ${side === 0 ? "A" : "B"} のターン開始(通算${g.turn}・ラウンド${g.round}・${side === 0 ? "A" : "B"}の${p.turnsTaken}ターン目・行動力上限${p.apMax})`);
+  if (side === g.firstSide && (g.round === 8 || g.round === 9)) L(g, `全員に死闘+1(${g.round === 8 ? 1 : 2})`);
   // 「前ターン開始時」=自分の1つ前のターンの開始時(開発者 2026-12-14 C4)。自分のターンの開始時だけ記録を回す
   for (const u of unitsOf(side)) {
     su(g, u, U.PrevTurnHp, gu(g, u, U.CurTurnHp)); su(g, u, U.PrevTurnShield, gu(g, u, U.CurTurnShield));
@@ -1149,6 +1240,7 @@ function startTurn(g: GameState) {
     ss(g, u, S.ApBorrow, 0);
   }
   p.ap = Math.max(0, p.apMax - borrow);
+  if (borrow) L(g, `行動力の前借り ${borrow} → 行動力 ${p.ap}`);
   p.cardsPlayed = 0; p.skillsPlayed = 0; p.attacksPlayed = 0; p.apSpentThisTurn = 0; p.lastSkillDefId = 0;
   g.players[enemySide(side)].enemySkillsThisTurn = 0; g.players[enemySide(side)].enemyKeyOrdersThisTurn = 0;
   for (let u = 0; u < 8; u++) su(g, u, U.FateTurnUsed, 0);
@@ -1190,6 +1282,7 @@ export const MAX_TURNS = 200;
 function endTurn(g: GameState) {
   const side = g.active;
   const p = g.players[side];
+  L(g, `----- ${side === 0 ? "A" : "B"} のターン終了`);
   const ctx: Ctx = { g, side, self: -1, card: null, src: SourceKind.Other };
   const mine = unitsOf(side);
   for (const u of mine) {

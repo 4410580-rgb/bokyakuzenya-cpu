@@ -168,7 +168,11 @@ export interface GameState {
   players: [PlayerState, PlayerState];
   delayed: DelayedEffect[];
   pending: PendingChoice | null;
+  /** 動きの記録(検証用のタイムライン。scripts/timeline.ts が付ける。探索の写しには入れない) */
+  log?: LogEntry[];
 }
+
+export interface LogEntry { turn: number; side: number; depth: number; text: string }
 
 // ---- 静的定義 ----
 
