@@ -309,7 +309,8 @@ export const fateOf = (g: GameState, u: number): FateHooks | undefined => fateAc
 
 /** 特効の点数(+一時的な特効) */
 function effPtsOf(g: GameState, unit: number): number {
-  return unit < 0 ? 0 : gs(g, unit, S.SpecialEff) + gs(g, unit, S.TempSpecialEff);
+  // 一期一会は付いた時の桜花の幻想の装備者の特効と同じ量で固定(実機 2026-12-14 F3)
+  return unit < 0 ? 0 : gs(g, unit, S.SpecialEff) + gs(g, unit, S.TempSpecialEff) + gs(g, unit, S.OnceInLifetime);
 }
 /** 運命の札・カード・成長の%(特効は別に掛ける) */
 function upPctOf(ctx: Ctx, unit: number, aspect: Aspect = Aspect.Damage): number {
@@ -679,7 +680,7 @@ export function handLimit(g: GameState, side: Side): number {
   let n = 10;
   for (const u of livingOf(g, side)) {
     const f = gu(g, u, U.FateDefId);
-    if (f) n += CARDS[f].fate?.handLimit ?? 0;
+    if (f && gs(g, u, S.FateDisabledThisTurn) === 0) n += CARDS[f].fate?.handLimit ?? 0; // 纏着中は常時の効果も止まる(実機 2026-12-14 F4)
   }
   return n;
 }
@@ -1003,6 +1004,9 @@ function equipFate(ctx: Ctx, c: CardInst, u: number, cost: number) {
   // 札を変えると失う状態
   ss(g, u, S.Countdown, 0);
   ss(g, u, S.BlissfulSleep, 0);
+  // 付け替えで外れた札は壊れず、持ち主側の次の山札に戻る(実機 2026-12-14 F3:一発の銃声・自分の付け替えとも)
+  const old = gu(g, u, U.FateDefId);
+  if (old) g.players[sideOf(u)].returnPool.push(makeCard(g, old, -1));
   su(g, u, U.FateDefId, c.defId);
   su(g, u, U.FateCounter, 0);
   su(g, u, U.FateTurnUsed, 0);

@@ -58,7 +58,7 @@ def(S.Void, { kind: Kind.Debuff, removable: true, expire: Expire.OwnTurnEnd, max
 def(S.Countdown, { kind: Kind.Buff, removable: false, expire: Expire.Never, max: 3 });
 def(S.BlissfulSleep, { kind: Kind.Debuff, removable: false, expire: Expire.Never, max: 3 });
 def(S.SinMark, { kind: Kind.Debuff, removable: false, expire: Expire.Never, max: 0 });
-def(S.OnceInLifetime, { kind: Kind.Buff, removable: false, expire: Expire.Never, max: 1 });
+def(S.OnceInLifetime, { kind: Kind.Buff, removable: false, expire: Expire.Never, max: 99 }); // 点数=特効の点数(付いた時の値で固定)
 def(S.Growth, { kind: Kind.Buff, removable: false, expire: Expire.Never, max: 0 });
 def(S.FeatherSeed, { kind: Kind.Buff, removable: true, expire: Expire.Never, max: 0 });
 def(S.Confusion, { kind: Kind.Debuff, removable: false, expire: Expire.OwnTurnEnd, max: 1 });

@@ -59,8 +59,10 @@ fate("無垢なる純銀", 2, "味方の死亡後、10シールドと、その�
   } });
 fate("桜花の幻想", 2, "装備時に特効1。他の味方が狂気解放すると一期一会(この装備者と同じ特効)", {
   onEquip: (ctx, u) => applyStatus(ctx.g, u, S.SpecialEff, 1),
-  onAllyBurst: (ctx, u, actor) => { for (const v of allies(ctx.g, u)) ss(ctx.g, v, S.OnceInLifetime, 0); if (alive(ctx.g, actor)) ss(ctx.g, actor, S.OnceInLifetime, 1); },
-  teamPowerPct: (g, owner, actor) => (actor !== owner && gs(g, actor, S.OnceInLifetime) > 0 ? 10 * gs(g, owner, S.SpecialEff) : 0) });
+  onAllyBurst: (ctx, u, actor) => {
+    for (const v of allies(ctx.g, u)) ss(ctx.g, v, S.OnceInLifetime, 0);
+    if (alive(ctx.g, actor) && actor !== u) ss(ctx.g, actor, S.OnceInLifetime, gs(ctx.g, u, S.SpecialEff)); // 付いた時の値で固定
+  } });
 fate("夢遊の異界", 4, "装備時に最大ライフ+30。ターン終了時に10回復(ライフが低いほど増え、最大2倍)", {
   onEquip: (ctx, u) => { su(ctx.g, u, U.MaxHp, gu(ctx.g, u, U.MaxHp) + 30); su(ctx.g, u, U.Hp, gu(ctx.g, u, U.Hp) + 30); },
   onTurnEnd: (ctx, u) => { const mx = gu(ctx.g, u, U.MaxHp); heal(uc(ctx, u), u, Math.round(10 + (10 * (mx - gu(ctx.g, u, U.Hp))) / mx)); } });

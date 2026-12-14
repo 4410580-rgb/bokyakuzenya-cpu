@@ -135,7 +135,7 @@ card({ key: "カストル/2", name: "死の暴風", kind: "skill", cost: 2, targ
   play(ctx) {
     let sum = 0;
     for (const u of [...livingOf(ctx.g, 0), ...livingOf(ctx.g, 1)]) if (u !== ctx.self) sum += hit(ctx, u, 5).dealt;
-    addShieldFlat(ctx.g, ctx.self, sum);
+    addShield(ctx, ctx.self, sum); // 敵味方全員に与えた合計。同量のシールドにも特効・重傷が掛かる(実機 2026-12-14 F5②・A3④)
   } });
 card({ key: "カストル/3", name: "庇護の意志", kind: "skill", cost: 3, target: "none", text: "挑発、味方全員に特効+1",
   play(ctx) { applyStatus(ctx.g, ctx.self, S.Taunt, 1); for (const u of allies(ctx)) applyStatus(ctx.g, u, S.SpecialEff, 1); } });
