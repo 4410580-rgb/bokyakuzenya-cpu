@@ -94,3 +94,7 @@
 {"pair":46,"game":1,"a":"puct:200","b":"beam:16","aSide":1,"win":1,"winner":1,"turns":12,"aMoves":47,"aMsPerMove":188.22691778723427,"maxTurnMs":2812.238992000006}
 {"pair":47,"game":0,"a":"puct:200","b":"beam:16","aSide":0,"win":1,"winner":0,"turns":19,"aMoves":64,"aMsPerMove":182.05103003124964,"maxTurnMs":2009.1199639999977}
 {"pair":47,"game":1,"a":"puct:200","b":"beam:16","aSide":1,"win":0,"winner":0,"turns":15,"aMoves":42,"aMsPerMove":189.3464366904757,"maxTurnMs":1807.260331999998}
+{"pair":48,"game":0,"a":"puct:200","b":"beam:16","aSide":0,"win":0,"winner":1,"turns":14,"aMoves":39,"aMsPerMove":187.93029758974407,"maxTurnMs":1607.755680000002}
+{"pair":48,"game":1,"a":"puct:200","b":"beam:16","aSide":1,"win":1,"winner":1,"turns":14,"aMoves":50,"aMsPerMove":189.2588309400002,"maxTurnMs":1607.97132099999}
+{"pair":49,"game":0,"a":"puct:200","b":"beam:16","aSide":0,"win":1,"winner":0,"turns":11,"aMoves":55,"aMsPerMove":184.15812543636395,"maxTurnMs":2808.3690620000416}
+{"pair":49,"game":1,"a":"puct:200","b":"beam:16","aSide":1,"win":1,"winner":1,"turns":12,"aMoves":55,"aMsPerMove":187.51676763636297,"maxTurnMs":2620.8755879999953}
