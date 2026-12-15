@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/sprt.ts \"puct:ms=800\" \"puct:ms=200\" --out {out} --start {start} --max {n} --fixed --pool metavar", "shards": 10, "per": 20}
