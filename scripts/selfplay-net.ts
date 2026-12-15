@@ -2,7 +2,7 @@
 // npx tsx scripts/selfplay-net.ts <試合数> <開始の番号> --w <重み.bin> --out <jsonl> [--full 2400] [--fast 300] [--p 0.25]
 // ・25% の手だけ深く読み(ルートのノイズあり)、その手の訪問分布 pis とルートの価値 qs だけを学習に使う。残りは浅く読んで進める
 // ・通算6ターン目までは訪問数に比例して手を選ぶ
-// ・編成:環境デッキ9+毒デッキの組(半分は1枚崩す)35%・毒デッキ 対 制限付きの編成 25%・全キャラ/全カードが出る編成 40%
+// ・編成:環境デッキ9+毒デッキの組(半分は1枚崩す)30%・毒デッキ 対 制限付きの編成 20%・全キャラ/全カードが出る編成 50%(初版がランダム編成に弱かったので、Carbon の案の 35・25・40 から変えた)
 //   環境デッキの組は乱数で独立に引く(v6 は番号の式のせいで 36通りのうち 9通りしか当たらなかった。2026-12-15 E)
 // 1試合1行(selfplay-log.ts と同じ形+qs)。同じ id は飛ばすので続きから再開できる
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -31,8 +31,8 @@ export function pairing(id: number): { kind: string; teams: [Team, Team] } {
   const r = () => (s = nextU32(s)), u = () => r() / 4294967296;
   const x = u();
   let a: Team, c: Team, kind: string;
-  if (x < 0.35) { kind = "meta"; a = varyTeam(META[r() % META.length], r()); c = varyTeam(META[r() % META.length], r()); }
-  else if (x < 0.6) { kind = "poison"; a = POISON_DECK; const tier = u() < 0.5; do c = tier ? tierTeam(r()) : randomTeam(r()); while (!allowed(c)); }
+  if (x < 0.3) { kind = "meta"; a = varyTeam(META[r() % META.length], r()); c = varyTeam(META[r() % META.length], r()); }
+  else if (x < 0.5) { kind = "poison"; a = POISON_DECK; const tier = u() < 0.5; do c = tier ? tierTeam(r()) : randomTeam(r()); while (!allowed(c)); }
   else { kind = "wide"; a = u() < 0.4 ? tierTeam(r()) : randomTeam(r()); c = u() < 0.4 ? tierTeam(r()) : randomTeam(r()); }
   return { kind, teams: r() & 1 ? [c, a] : [a, c] };
 }
