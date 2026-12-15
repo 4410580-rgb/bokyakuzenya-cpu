@@ -19,7 +19,7 @@ const opt = (k: string, d: string) => { const i = process.argv.indexOf(k); retur
 const out = opt("--out", "data/sprt.jsonl");
 const [pk, pn] = opt("--part", "0/1").split("/").map(Number);
 const maxPairs = Number(opt("--max", "150")), start = Number(opt("--start", "0"));
-// --fixed:途中で打ち切らずに決めた数だけ回す(GitHub の機械で台を分けて回す時。判定は scripts/sprt-judge.ts でまとめて)
+// --fixed:途中で打ち切らずに決めた数だけ回す(GitHub Actions ランナーで台を分けて回す時。判定は scripts/sprt-judge.ts でまとめて)
 const fixed = process.argv.includes("--fixed");
 // --pool meta:編成を環境デッキ9つ+毒デッキから順に(ミラー)。既定 random(ランダム編成のミラー)
 const pool = opt("--pool", "random");

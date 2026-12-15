@@ -1,4 +1,4 @@
-# 重い計算(自己対戦・SPRT など)を GitHub の機械で並べて回す。
+# 重い計算(自己対戦・SPRT など)を GitHub Actions ランナーで並べて回す。
 # 使い方:jobs/<名前>.json を main に push する(jobs/README.md)。結果は results ブランチの results/<名前>/ に入る。
 # Claude の作業場からは Actions の API を呼べないので、起動は push・結果の受け取りは git で行う。
 name: batch
