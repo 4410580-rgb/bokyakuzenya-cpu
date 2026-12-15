@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/sprt.ts \"net:w=data/net/iter0.bin,ms=200,skip=1,blend=0.3\" \"puct:ms=200\" --out {out} --start {start} --max {n} --fixed --pool metavar", "shards": 5, "per": 20}

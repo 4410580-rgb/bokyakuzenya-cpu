@@ -6,6 +6,7 @@ import { nextU32 } from "../engine/rng.ts";
 import { determinize, type DeterminizeOpts } from "./belief.ts";
 import { chooseMulligan } from "./mulligan.ts";
 import { actionSemKey, revealsInfo } from "./puct.ts";
+import { evaluate } from "./eval.ts";
 import { actionLogit, encode, evalNet, newEnc, type Net, type NodeCtx } from "./net.ts";
 
 export interface NetBotOpts {
@@ -17,7 +18,16 @@ export interface NetBotOpts {
   rootNoise?: number; // 既定 0(自己対戦で 0.25)
   seed?: number;
   determinize?: DeterminizeOpts;
+  /** 手が1つしか無い局面(行動力を使い切った後の終了など)は評価せずに進める。学習データに無い局面のため(Carbon E0 2往復目)。既定 false */
+  skipForced?: boolean;
+  /** 診断用:葉の価値に、今の CPU のヒューリスティック評価 tanh(evaluate/250) を混ぜる割合。既定 0 */
+  evalBlend?: number;
+  /** 診断用:Policy の温度(大きいほど均等に近い)。既定 1 */
+  policyTemp?: number;
+  /** 診断用:集計を受け取る入れ物 */
+  stats?: NetStats;
 }
+export interface NetStats { iters: number; depth: number; forced: number; crossed: number; legal: number }
 interface Edge { key: number; n: number; w: number; logit: number; child: Node | null }
 interface Node { ctx: NodeCtx; n: number; edges: Map<number, Edge> }
 export interface NetSearchResult { action: Action; value: number; iters: number; ms: number; root: Node; child: Node | null }
@@ -41,6 +51,7 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
   const root: Node = reuse ?? fresh.node;
   if (acts0.length === 1) return { action: acts0[0], value: fresh.v, iters: 0, ms: 0, root, child: root.edges.get(actionSemKey(truth, acts0[0]))?.child ?? null };
   let rs = (o.seed ?? (truth.turn * 7919 + truth.seq * 31 + 17)) >>> 0 || 1;
+  const itemp = 1 / (o.policyTemp ?? 1);
   const eps = o.rootNoise ?? 0, noise = new Map<number, number>();
   let ns = (rs ^ 0x5bd1e995) >>> 0 || 1;
   const path: Edge[] = [], nodes: Node[] = [];
@@ -65,7 +76,7 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
         PE[m] = e; PA[m] = a; if (e.logit > mx) mx = e.logit; sumN += e.n; sumW += e.w; m++;
       }
       let tot = 0;
-      for (let i = 0; i < m; i++) tot += PM[i] = Math.exp(PE[i].logit - mx);
+      for (let i = 0; i < m; i++) tot += PM[i] = Math.exp((PE[i].logit - mx) * itemp);
       for (let i = 0; i < m; i++) PM[i] /= tot;
       if (eps > 0 && depth === 0) {
         let nt = 0;
@@ -78,8 +89,13 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
       const e = PE[b];
       path.push(e);
       step(g, PA[b]);
+      if (o.skipForced) for (let k = 0; k < 20 && g.winner === -1; k++) { const f = legalActions(g); if (f.length !== 1) break; step(g, f[0]); }
       if (g.winner !== -1) { value = g.winner === me ? 1 : g.winner === 2 ? 0 : -1; break; }
-      if (!e.child) { const r = makeNode(net, g); e.child = r.node; nodes.push(r.node); value = g.active === me ? r.v : -r.v; break; }
+      if (!e.child) { const r = makeNode(net, g); e.child = r.node; nodes.push(r.node); value = g.active === me ? r.v : -r.v;
+        if (o.evalBlend) value = (1 - o.evalBlend) * value + o.evalBlend * Math.tanh(evaluate(g, me) / 250);
+        if (o.stats) { const z = o.stats, l = legalActions(g).length; z.iters++; z.depth += path.length; if (l === 1) z.forced++; if (g.turn !== truth.turn) z.crossed++; z.legal += l; }
+        break;
+      }
       node = e.child;
     }
     for (const n of nodes) n.n++;
