@@ -23,7 +23,33 @@ const T: Record<string, { what: string; make: () => GameState; a: (g: GameState)
   s5: { what: "死の分析・ネゲントロピー演算・アイギスの攻撃 / 旅の荷物を割る・海洋毒素→カレン・死の分析・攻撃2枚・幻視", make: SC.scene5, a: play(["死分", 0], ["ネゲ"], ["攻ア"], ["終"]), b: play(["旅", 7], ["海洋", 7], ["死分", 0], ["攻環"], ["攻ア"], ["幻視", 2], ["終"]) },
   s6: { what: "環行の攻撃を残す / 打つ", make: SC.scene6, a: play(["終"]), b: play(["攻環"], ["終"]) },
 };
-if (process.argv[2] === "judge") {
+// 3つ以上の打ち方を同じ世界で比べる(2026-12-15 23:2x。⑤は人の間でも割れた:開発者=ネゲントロピー演算・A さん〈上位の人〉=海洋毒素→ユウハシュ・CPU=海洋毒素→カレン)
+// npx tsx scripts/branch-test.ts multi5 --out <jsonl> …/まとめ:npx tsx scripts/branch-test.ts judgem <jsonl>
+const M: Record<string, { make: () => GameState; lines: Record<string, (g: GameState) => void> }> = {
+  multi5: { make: SC.scene5, lines: {
+    "ネゲ・攻環と旅を残す(開発者)": play(["死分", 0], ["ネゲ"], ["攻ア"], ["終"]),
+    "ネゲ・旅を残す": play(["死分", 0], ["ネゲ"], ["攻環"], ["攻ア"], ["終"]),
+    "ネゲ・全部使う": play(["旅", 7], ["死分", 0], ["ネゲ"], ["攻環"], ["攻ア"], ["幻視", 2], ["終"]),
+    "海洋→カレン・旅を残す": play(["海洋", 7], ["死分", 0], ["攻環"], ["攻ア"], ["終"]),
+    "海洋→カレン・全部使う(CPU)": play(["旅", 7], ["海洋", 7], ["死分", 0], ["攻環"], ["攻ア"], ["幻視", 2], ["終"]),
+    "海洋→ユウハシュ・旅を残す": play(["海洋", 6], ["死分", 0], ["攻環"], ["攻ア"], ["終"]),
+    "海洋→ユウハシュ・全部使う": play(["旅", 7], ["海洋", 6], ["死分", 0], ["攻環"], ["攻ア"], ["幻視", 2], ["終"]),
+  } },
+};
+if (process.argv[2] === "judgem") {
+  const R = readFileSync(process.argv[3], "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { scene: string; p: number; r: number[] });
+  const names = Object.keys(M[R[0].scene].lines), n = R.length, av = names.map((_, i) => R.reduce((s, x) => s + x.r[i], 0) / n);
+  const z = Number(opt("--z", "1.96")); // 比べる組が多い時は広げる(3組なら 2.39)
+  console.log(`${n}組`); names.forEach((s, i) => console.log(`${i} ${s}:${(100 * av[i]).toFixed(1)}%`));
+  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) { const d = av[i] - av[j], sd = Math.sqrt(R.reduce((s, x) => s + (x.r[i] - x.r[j] - d) ** 2, 0) / n); console.log(`  ${i}−${j}:${(100 * d).toFixed(1)} ±${(100 * z * sd / Math.sqrt(n)).toFixed(1)}`); }
+} else if (M[process.argv[2]]) {
+  const id = process.argv[2], t = M[id], st = Number(opt("--start", "0")), n = Number(opt("--max", "10")), ms = Number(opt("--ms", "100"));
+  for (let p = st; p < st + n; p++) {
+    const w = determinize(t.make(), 0, 1000003 * (p + 1)), r: number[] = [];
+    for (const f of Object.values(t.lines)) { const g = cloneGame(w), bots = [createCpu({ timeMs: ms }), createCpu({ timeMs: ms })]; f(g); for (let k = 0; g.winner === -1 && k < 3000; k++) step(g, bots[g.active](g)); r.push(g.winner === 0 ? 1 : g.winner === 1 ? 0 : 0.5); }
+    appendFileSync(opt("--out", "/tmp/branch.jsonl"), JSON.stringify({ scene: id, p, r }) + "\n"); console.log(id, p, r.join(" "));
+  }
+} else if (process.argv[2] === "judge") {
   const m = new Map<string, [number, number][]>(); for (const l of readFileSync(process.argv[3], "utf8").split("\n")) if (l) { const r = JSON.parse(l); (m.get(r.scene) ?? m.set(r.scene, []).get(r.scene)!).push([r.a, r.b]); }
   for (const [k, v] of m) { const n = v.length, av = (i: 0 | 1) => v.reduce((s, x) => s + x[i], 0) / n, d = av(0) - av(1), sd = Math.sqrt(v.reduce((s, x) => s + (x[0] - x[1] - d) ** 2, 0) / n); console.log(`${k} ${T[k].what}\n  ${n}組:A ${(100 * av(0)).toFixed(1)}% B ${(100 * av(1)).toFixed(1)}% 差 ${(100 * d).toFixed(1)} ±${(196 * sd / Math.sqrt(n)).toFixed(1)}`); }
 } else {
