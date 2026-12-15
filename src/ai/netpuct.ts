@@ -35,7 +35,7 @@ export interface NetBotOpts {
 }
 export interface NetStats { iters: number; depth: number; forced: number; crossed: number; legal: number }
 interface Edge { key: number; n: number; w: number; logit: number; child: Node | null }
-interface Node { ctx: NodeCtx; n: number; edges: Map<number, Edge> }
+interface Node { ctx: NodeCtx | null; n: number; edges: Map<number, Edge> }
 export interface NetSearchResult { action: Action; value: number; iters: number; ms: number; root: Node; child: Node | null }
 
 const enc = newEnc();
@@ -52,9 +52,10 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
   const cPuct = o.cPuct ?? 1.4, fpu = o.fpu ?? 0.15, fpuRoot = o.fpuRoot ?? 0.05;
   const timeMs = o.timeMs ?? (o.maxIters ? Infinity : 200), maxIters = o.maxIters ?? Infinity;
   const acts0 = legalActions(truth);
-  // ルートの文脈は、本当の盤面(自分の情報と公開の情報だけ)で取り直す
+  // ルートの文脈は、本当の盤面(自分の情報と公開の情報だけ)で取り直す(持ち越した木の文脈は、前の決定化の1つの世界で作った物なので替える)
   const fresh = makeNode(net, truth);
   const root: Node = reuse ?? fresh.node;
+  root.ctx = fresh.node.ctx;
   if (acts0.length === 1) return { action: acts0[0], value: fresh.v, iters: 0, ms: 0, root, child: root.edges.get(actionSemKey(truth, acts0[0]))?.child ?? null };
   let rs = (o.seed ?? (truth.turn * 7919 + truth.seq * 31 + 17)) >>> 0 || 1;
   const itemp = 1 / (o.policyTemp ?? 1);
@@ -73,11 +74,12 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
       if (g.winner !== -1 || depth > 200) { value = g.winner === me ? 1 : g.winner === 2 || g.winner === -1 ? 0 : -1; break; }
       const acts = legalActions(g), mine = g.active === me;
       newPosition();
+      const ctx = (node.ctx ??= makeNode(net, g).node.ctx)!; // ロールアウトで評価する時は、2回目に来たノードだけ推論する(Carbon E1)
       let m = 0, mx = -Infinity, sumN = 0, sumW = 0;
       for (const a of acts) {
         const key = actionSemKey(g, a);
         let e = node.edges.get(key);
-        if (!e) { e = { key, n: 0, w: 0, logit: actionLogit(net, node.ctx, g, a), child: null }; node.edges.set(key, e); }
+        if (!e) { e = { key, n: 0, w: 0, logit: actionLogit(net, ctx, g, a), child: null }; node.edges.set(key, e); }
         let dup = false;
         for (let i = 0; i < m; i++) if (PE[i] === e) { dup = true; break; }
         if (dup) continue;
@@ -101,7 +103,9 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
       step(g, PA[b]);
       if (o.skipForced) for (let k = 0; k < 20 && g.winner === -1; k++) { const f = legalActions(g); if (f.length !== 1) break; step(g, f[0]); }
       if (g.winner !== -1) { value = g.winner === me ? 1 : g.winner === 2 ? 0 : -1; break; }
-      if (!e.child) { const r = makeNode(net, g); e.child = r.node; nodes.push(r.node); value = g.active === me ? r.v : -r.v;
+      if (!e.child) {
+        const r = o.roll ? { node: { ctx: null, n: 0, edges: new Map() } as Node, v: 0 } : makeNode(net, g);
+        e.child = r.node; nodes.push(r.node); value = g.active === me ? r.v : -r.v;
         if (o.roll) { rv.v = nextU32(rs) || 1; value = rolloutValue(g, me, rv, o.roll === "net" ? (q) => { encode(q, enc); const x = evalNet(net, enc).v; return q.active === me ? x : -x; } : undefined); }
         if (o.evalBlend) value = (1 - o.evalBlend) * value + o.evalBlend * Math.tanh(evaluate(g, me) / 250);
         if (o.stats) { const z = o.stats, l = legalActions(g).length; z.iters++; z.depth += path.length; if (l === 1) z.forced++; if (g.turn !== truth.turn) z.crossed++; z.legal += l; }
