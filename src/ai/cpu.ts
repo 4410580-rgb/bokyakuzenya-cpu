@@ -1,7 +1,7 @@
 // 標準の CPU の入口。対戦ページ・計測・if の探索は、ここから呼ぶ(中身を替えても呼ぶ側は変えない)
 // ・new(既定。開発者 2026-12-15 20:47 の了承):ネットワークの Policy+ロールアウト+ネットワークの Value(netpuct.ts の roll=net)
-//   前の標準に対し、環境デッキのバリアントで 59.3% ±3.8・ランダム編成で 52.5% ±3.9(200ms・各300ペア)
-// ・prev:前の標準(puct.ts。線形の Value+手書きの Prior)。戻す時は DEFAULT_CPU を "prev" にする
+//   ベースライン CPUに対し、環境デッキのバリアントで 59.3% ±3.8・ランダム編成で 52.5% ±3.9(200ms・各300ペア)
+// ・prev:ベースライン CPU(puct.ts。線形の Value+手書きの Prior)。戻す時は DEFAULT_CPU を "prev" にする
 import type { GameState, Action } from "../engine/index.ts";
 import { createPuctBot } from "./puct.ts";
 import { createNetBot } from "./netpuct.ts";

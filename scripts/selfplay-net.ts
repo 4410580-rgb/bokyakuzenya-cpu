@@ -17,7 +17,7 @@ import { randomTeam, tierTeam, varyTeam, POISON_DECK, META_DECKS } from "../src/
 const n = Number(process.argv[2] ?? 4), start = Number(process.argv[3] ?? 0);
 const opt = (k: string, d: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const out = opt("--out", "data/selfplay-net.jsonl"), FULL = Number(opt("--full", "2400")), FAST = Number(opt("--fast", "300")), PF = Number(opt("--p", "0.25")), BASE = Number(opt("--base", "1000000"));
-// --roll net:葉でロールアウトを回して、終わった盤面をネットワークで評価する(折衷の形)。--mull 2|3:ネットワークのマリガン(自分の何ターン目の始めで評価するか。0 は今までの物)
+// --roll net:葉でロールアウトを回して、終わった盤面をネットワークで評価する(ハイブリッド構成)。--mull 2|3:ネットワークのマリガン(自分の何ターン目の始めで評価するか。0 は今までの物)
 const ROLL = (opt("--roll", "") || undefined) as "net" | undefined, MULL = Number(opt("--mull", "0"));
 const b = readFileSync(opt("--w", "data/net/iter0.bin")), net = loadNet(new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
 // 制限(開発者 2026-12-15 16:21:デバフ全体解除は不可・オジール不可。カーシアは仮)

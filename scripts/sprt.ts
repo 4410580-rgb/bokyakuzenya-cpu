@@ -35,7 +35,7 @@ function bot(spec: string): Bot {
   const it = o.it ? Number(o.it) : undefined, ms = o.ms ? Number(o.ms) : undefined;
   if (kind === "beam") return (g) => beamMove(g, { width: Number(o.w ?? 16) });
   if (kind === "puct1") return (g) => puctMoveV1(g, { maxIters: it, timeMs: ms });
-  // cpu:標準の CPU(cpu.ts)。cpu:ms=200 / cpu:ms=200,ver=prev(前の標準)
+  // cpu:標準の CPU(cpu.ts)。cpu:ms=200 / cpu:ms=200,ver=prev(ベースライン CPU)
   if (kind === "cpu") return createCpu({ timeMs: ms, maxIters: it, version: (o.ver as "new" | "prev") ?? undefined });
   // net:w=重みのファイル(Float32 の並び)。ロールアウトなし(netpuct.ts)
   if (kind === "net") {
