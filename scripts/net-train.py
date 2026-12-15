@@ -72,8 +72,10 @@ def upd(p, m, v, t, lr, u, x, y):
     p = {k: p[k] - lr * (m[k] / (1 - .9 ** t) / (jnp.sqrt(v[k] / (1 - .999 ** t)) + 1e-8) + A.wd * p[k]) for k in p}
     return p, m, v, l
 ev = jax.jit(losses)
+def is_val(gid): return (gid.astype(np.uint64) * np.uint64(2654435761) % np.uint64(4294967296) >> np.uint64(7)) % np.uint64(20) == 0
 if __name__ == "__main__":
-    val = np.flatnonzero(Y[:, 1] % 20 == 0); tr = np.flatnonzero(Y[:, 1] % 20 != 0); B = A.batch
+    # 試合番号の余りで分けると、編成の種類(id % 10 で決まる)が偏る(2026-12-15 18:1x に見つけた)ので、ハッシュで分ける
+    hv = is_val(Y[:, 1]); val = np.flatnonzero(hv); tr = np.flatnonzero(~hv); B = A.batch
     p = load(A.init) if A.init else init(); m = {k: jnp.zeros_like(q) for k, q in p.items()}; v = dict(m); t = 0; steps = A.epochs * (len(tr) // B); t0 = time.time()
     print(f"局面 {N}(学習 {len(tr)}・検証 {len(val)})パラメータ {sum(int(np.prod(s)) for _, s in SH)} ステップ {steps}", flush=True)
     for ep in range(A.epochs):
