@@ -12,6 +12,7 @@ import { createPuctBot, puctMove, type PuctBotOpts } from "../src/ai/puct.ts";
 import { puctMove as puctMoveV1 } from "../src/ai/puct_v1.ts";
 import { createNetBot } from "../src/ai/netpuct.ts";
 import { loadNet } from "../src/ai/net.ts";
+import { createCpu } from "../src/ai/cpu.ts";
 import { randomTeam, varyTeam, POISON_DECK, META_DECKS } from "../src/verify/teams.ts";
 
 const [aSpec, bSpec] = process.argv.slice(2);
@@ -32,6 +33,8 @@ function bot(spec: string): Bot {
   const it = o.it ? Number(o.it) : undefined, ms = o.ms ? Number(o.ms) : undefined;
   if (kind === "beam") return (g) => beamMove(g, { width: Number(o.w ?? 16) });
   if (kind === "puct1") return (g) => puctMoveV1(g, { maxIters: it, timeMs: ms });
+  // cpu:標準の CPU(cpu.ts)。cpu:ms=200 / cpu:ms=200,ver=prev(前の標準)
+  if (kind === "cpu") return createCpu({ timeMs: ms, maxIters: it, version: (o.ver as "new" | "prev") ?? undefined });
   // net:w=重みのファイル(Float32 の並び)。ロールアウトなし(netpuct.ts)
   if (kind === "net") {
     const b = readFileSync(o.w); const net = loadNet(new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
