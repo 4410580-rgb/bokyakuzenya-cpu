@@ -362,7 +362,7 @@ export interface PuctBotOpts extends SearchBudget {
  * 子の訪問の記録は「引いた物が違う決定化の世界」の物なので、確定した手札で木を作り直す(Carbon B0)。
  * 引いた・乱数が進んだという事実だけを見る(中身は見ない)
  */
-function revealsInfo(g: GameState, a: Action): boolean {
+export function revealsInfo(g: GameState, a: Action): boolean {
   const g2 = cloneGame(g);
   const d0 = g2.players[0].deck.length, d1 = g2.players[1].deck.length, r0 = g2.rng;
   step(g2, a);

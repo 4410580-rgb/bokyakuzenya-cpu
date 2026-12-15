@@ -10,6 +10,8 @@ import { newGame, step, type GameState, type Action, type Team, type Side } from
 import { beamMove } from "../src/ai/beam.ts";
 import { createPuctBot, puctMove, type PuctBotOpts } from "../src/ai/puct.ts";
 import { puctMove as puctMoveV1 } from "../src/ai/puct_v1.ts";
+import { createNetBot } from "../src/ai/netpuct.ts";
+import { loadNet } from "../src/ai/net.ts";
 import { randomTeam, varyTeam, POISON_DECK, META_DECKS } from "../src/verify/teams.ts";
 
 const [aSpec, bSpec] = process.argv.slice(2);
@@ -30,6 +32,11 @@ function bot(spec: string): Bot {
   const it = o.it ? Number(o.it) : undefined, ms = o.ms ? Number(o.ms) : undefined;
   if (kind === "beam") return (g) => beamMove(g, { width: Number(o.w ?? 16) });
   if (kind === "puct1") return (g) => puctMoveV1(g, { maxIters: it, timeMs: ms });
+  // net:w=重みのファイル(Float32 の並び)。ロールアウトなし(netpuct.ts)
+  if (kind === "net") {
+    const b = readFileSync(o.w); const net = loadNet(new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
+    return createNetBot({ net, maxIters: it, timeMs: ms, cPuct: o.c ? Number(o.c) : undefined, fpu: o.fpu ? Number(o.fpu) : undefined, fpuRoot: o.fpur ? Number(o.fpur) : undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined });
+  }
   if (kind !== "puct") throw new Error(spec);
   const opts: PuctBotOpts = {
     maxIters: it, timeMs: ms,
