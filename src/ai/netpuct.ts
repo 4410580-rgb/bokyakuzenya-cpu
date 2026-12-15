@@ -7,7 +7,7 @@ import { determinize, type DeterminizeOpts } from "./belief.ts";
 import { chooseMulligan } from "./mulligan.ts";
 import { actionSemKey, revealsInfo } from "./puct.ts";
 import { evaluate } from "./eval.ts";
-import { actionLogit, encode, evalNet, newEnc, type Net, type NodeCtx } from "./net.ts";
+import { actionLogit, encode, evalNet, newEnc, newPosition, type Net, type NodeCtx } from "./net.ts";
 
 export interface NetBotOpts {
   net: Net;
@@ -65,6 +65,7 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
       nodes.push(node);
       if (g.winner !== -1 || depth > 200) { value = g.winner === me ? 1 : g.winner === 2 || g.winner === -1 ? 0 : -1; break; }
       const acts = legalActions(g), mine = g.active === me;
+      newPosition();
       let m = 0, mx = -Infinity, sumN = 0, sumW = 0;
       for (const a of acts) {
         const key = actionSemKey(g, a);

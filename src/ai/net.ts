@@ -53,7 +53,8 @@ export function encode(g: GameState, e: Enc): void {
   for (let r = 0; r < 8; r++) {
     const u = side === 0 ? r : r ^ 4, o = r * UF, x = e.ux;
     const al = alive(g, u);
-    e.uc[r] = g.charIds[u]; e.uf[r] = gu(g, u, U.FateDefId);
+    // 効果が止まっている運命の札は、付いていない扱いにする(engine の判定と同じ印。纏着そのものは状態の欄で見える)
+    e.uc[r] = g.charIds[u]; e.uf[r] = gs(g, u, S.FateDisabledThisTurn) > 0 ? 0 : gu(g, u, U.FateDefId);
     const hp = gu(g, u, U.Hp), mx = Math.max(1, gu(g, u, U.MaxHp)), m = gu(g, u, U.Madness);
     x[o] = al ? 1 : 0; x[o + 1] = hp / 100; x[o + 2] = hp / mx; x[o + 3] = mx / 100; x[o + 4] = lg(gu(g, u, U.Shield)); x[o + 5] = m / 100; x[o + 6] = m >= 100 ? 1 : 0; x[o + 7] = lg(gu(g, u, U.FateCounter));
     for (let s = 0; s < NPUB; s++) x[o + 8 + s] = lg(gs(g, u, s));
@@ -64,6 +65,7 @@ export function encode(g: GameState, e: Enc): void {
   for (let i = 0; i < e.nh; i++) { e.hid[i] = p.hand[i].defId; encodeCard(g, side, p.hand[i], e.hx, i * HF); }
   e.nd = Math.min(MAXD, p.deck.length);
   for (let i = 0; i < e.nd; i++) e.deck[i] = p.deck[i].defId;
+  for (const c of p.returnPool) if (e.nd < MAXD) e.deck[e.nd++] = c.defId; // 次の山札に戻る札も、これから引ける札として含める
   e.nk = 0;
   for (const c of q.hand) if (c.flags & CardFlag.KnownToEnemy && e.nk < MAXK) e.known[e.nk++] = c.defId;
   history(g, side, 2, e.hist, 0); history(g, opp, 1, e.hist, 2);
@@ -92,10 +94,12 @@ const SHAPES: [string, number][] = [
   ["tz", UH * T2], // 対象だけで決まる点(文脈×対象)
   ["ew", T2], ["eb", 1], // 終了
   ["pw", T2 * EMB], ["pb", 1], // 選ぶ(pending):候補の埋め込みと文脈の双線形
+  ["sk", 16], // 基礎の盤面差(自分−相手)から価値へ直接足す線形の項。未見の編成で価値が暴れないように(Carbon E0 2往復目)
 ];
 export const NPARAM = SHAPES.reduce((a, [, n]) => a + n, 0);
 export type Net = Record<string, Float32Array>;
 export function loadNet(flat: Float32Array): Net {
+  if (flat.length === NPARAM - 16) { const f = new Float32Array(NPARAM); f.set(flat); flat = f; } // 初版(sk なし)
   if (flat.length !== NPARAM) throw new Error(`重みの数が合わない:${flat.length} ≠ ${NPARAM}`);
   const w: Net = {}; let o = 0;
   for (const [k, n] of SHAPES) { w[k] = flat.subarray(o, o + n); o += n; }
@@ -113,6 +117,14 @@ function lin(w: Float32Array, b: Float32Array | null, x: Float32Array, n: number
     out[oo + j] = relu && s < 0 ? 0 : s;
   }
 }
+/** 基礎の盤面差 16個:覚醒体の列(生存・ライフ・割合・シールド・狂気・狂気100・運命の札・バリア・軟化・毒・出血・特効)の 自分−相手 と、手札・山札・行動力上限・行動力 */
+export const SK_COL = [0, 1, 2, 4, 5, 6, 8 + S.Barrier, 8 + S.Vulnerable, 8 + S.Poison, 8 + S.Bleed, 8 + S.SpecialEff];
+export function skipFeat(e: Enc, out: Float32Array) {
+  for (let k = 0; k < SK_COL.length; k++) { let v = 0; for (let r = 0; r < 8; r++) if (e.ux[r * UF]) v += r < 4 ? e.ux[r * UF + SK_COL[k]] : -e.ux[r * UF + SK_COL[k]]; out[k] = v; }
+  let f = 0; for (let r = 0; r < 8; r++) if (e.ux[r * UF] && e.uf[r]) f += r < 4 ? 1 : -1;
+  out[11] = f; out[12] = e.gx[4] - e.gx[5]; out[13] = e.gx[6] - e.gx[7]; out[14] = e.gx[1] - e.gx[2]; out[15] = e.gx[0];
+}
+const sk = new Float32Array(16);
 function cardVec(w: Net, id: number, hx: Float32Array, ho: number, out: Float32Array) {
   const eo = id * EMB;
   for (let i = 0; i < EMB; i++) hi[i] = w.ke[eo + i];
@@ -144,25 +156,30 @@ export function evalNet(w: Net, e: Enc): { v: number; ctx: NodeCtx } {
   lin(w.t2w, w.t2b, h1, T1, z, 0, T2, true);
   let v = w.vb[0], end = w.eb[0];
   for (let i = 0; i < T2; i++) { v += w.vw[i] * z[i]; end += w.ew[i] * z[i]; }
+  skipFeat(e, sk); for (let i = 0; i < 16; i++) v += w.sk[i] * sk[i];
   const gc = new Float32Array(UH), gb = new Float32Array(UH), tz = hk, ut = new Float32Array(8);
   lin(w.gc, w.gcb, z, T2, gc, 0, UH, false); lin(w.gb, w.gbb, z, T2, gb, 0, UH, false); lin(w.tz, null, z, T2, tz, 0, UH, false);
   for (let r = 0; r < 8; r++) { let s = 0; for (let i = 0; i < UH; i++) s += tz[i] * u[r * UH + i]; ut[r] = s; }
   return { v: Math.tanh(v), ctx: { z, u, gc, gb, ut, end } };
 }
 
-function bilinear(k: Float32Array, v: Float32Array, m: Float32Array, ch: Float32Array, c: NodeCtx, t: number, choice: number): number {
+function rowTimes(k: Float32Array, ko: number, m: Float32Array, out: Float32Array, oo: number) {
+  for (let j = 0; j < UH; j++) out[oo + j] = 0;
+  for (let i = 0; i < UH; i++) { const ki = k[ko + i]; if (ki === 0) continue; const p = i * UH; for (let j = 0; j < UH; j++) out[oo + j] += ki * m[p + j]; }
+}
+function score(k: Float32Array, kM: Float32Array, o: number, v: Float32Array, ch: Float32Array, c: NodeCtx, t: number, choice: number): number {
   let s = 0;
   const co = choice * UH;
-  for (let i = 0; i < UH; i++) s += k[i] * (v[i] + ch[co + i]);
-  if (t >= 0) {
-    const uo = t * UH;
-    for (let i = 0, p = 0; i < UH; i++) { const ki = k[i]; if (ki === 0) { p += UH; continue; } let q = 0; for (let j = 0; j < UH; j++, p++) q += m[p] * c.u[uo + j]; s += ki * q; }
-    s += c.ut[t];
-  }
+  for (let i = 0; i < UH; i++) s += k[o + i] * (v[i] + ch[co + i]);
+  if (t >= 0) { const uo = t * UH; for (let j = 0; j < UH; j++) s += kM[o + j] * c.u[uo + j]; s += c.ut[t]; }
   return s;
 }
+// 同じ盤面で手を順に見る間、手札・狂気解放ごとのベクトルを使い回す。盤面が変わるたびに newPosition() を呼ぶ
+const SLOTS = 64 + 4, kv = new Float32Array(SLOTS * UH), kmv = new Float32Array(SLOTS * UH), stamp = new Int32Array(SLOTS);
+let pos = 0;
+export function newPosition() { pos++; }
 
-/** 手の点数(softmax の前)。g は今の決定化の盤面。文脈はノードに残した物を使う */
+/** 手の点数(softmax の前)。同じ盤面の手を続けて見る前に newPosition() を呼ぶ。g は今の決定化の盤面。文脈はノードに残した物を使う */
 export function actionLogit(w: Net, c: NodeCtx, g: GameState, a: Action): number {
   const k = aKind(a), side = g.active as Side;
   if (k === AK.EndTurn) return c.end;
@@ -173,14 +190,19 @@ export function actionLogit(w: Net, c: NodeCtx, g: GameState, a: Action): number
   }
   const t0 = aTarget(a), t = t0 < 0 ? -1 : side === 0 ? t0 : t0 ^ 4;
   if (k === AK.Burst) {
-    const uo = (aIndex(a) & 3) * UH;
-    for (let i = 0; i < UH; i++) km[i] = c.u[uo + i] * (1 + c.gb[i]);
-    return bilinear(km, w.bv, w.bm, w.bc, c, t, aChoice(a));
+    const n = aIndex(a) & 3, q = 64 + n, uo = n * UH, o = q * UH;
+    if (stamp[q] !== pos) { stamp[q] = pos; for (let i = 0; i < UH; i++) kv[o + i] = c.u[uo + i] * (1 + c.gb[i]); rowTimes(kv, o, w.bm, kmv, o); }
+    return score(kv, kmv, o, w.bv, w.bc, c, t, aChoice(a));
   }
-  const card = g.players[side].hand[aIndex(a)];
-  encodeCard(g, side, card, hx1, 0);
-  cardVec(w, card.defId, hx1, 0, km);
-  for (let i = 0; i < UH; i++) km[i] *= 1 + c.gc[i];
-  return bilinear(km, w.cv, w.cm, w.cc, c, t, aChoice(a));
+  const q = aIndex(a), o = q * UH;
+  if (stamp[q] !== pos) {
+    stamp[q] = pos;
+    const card = g.players[side].hand[q];
+    encodeCard(g, side, card, hx1, 0);
+    cardVec(w, card.defId, hx1, 0, km);
+    for (let i = 0; i < UH; i++) kv[o + i] = km[i] * (1 + c.gc[i]);
+    rowTimes(kv, o, w.cm, kmv, o);
+  }
+  return score(kv, kmv, o, w.cv, w.cc, c, t, aChoice(a));
 }
 void CHAR_LIST;
