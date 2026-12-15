@@ -31,7 +31,7 @@ export interface NetBotOpts {
   policyTemp?: number;
   /** 診断用:葉で今の CPU のロールアウトを回す。old = 価値も今の CPU(線形+ヒューリスティック)、net = 回し終えた盤面をネットワークで評価 */
   roll?: "old" | "net";
-  /** ロールアウトの手の選び方を、学習した Fast Rollout Policy にする。無ければ手書きの方策 */
+  /** ロールアウトの手の選び方を、学習した Fast Rollout Policy にする。無ければルールベースのヒューリスティック方策 */
   frp?: Frp;
   /** 診断用:集計を受け取る入れ物 */
   stats?: NetStats;

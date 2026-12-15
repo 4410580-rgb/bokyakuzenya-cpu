@@ -6,6 +6,7 @@ import { step, legalActions, pack, AK, aKind, aIndex, aTarget, CARDS, cloneGame,
 import { determinize } from "../src/ai/belief.ts";
 import { createCpu } from "../src/ai/cpu.ts";
 import * as SC from "./scenes-20261215.ts";
+import * as S2 from "./scenes-20261216.ts";
 const opt = (k: string, d: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 type Mv = [string, number?]; // [scenes の札の名前, 対象(0〜7)]。"終" はターン終了、"幻視" は派生
 function act(g: GameState, [k, t]: Mv): Action {
@@ -25,7 +26,28 @@ const T: Record<string, { what: string; make: () => GameState; a: (g: GameState)
 };
 // 3つ以上の打ち方を同じ世界で比べる(2026-12-15 23:2x。⑤は人の間でも割れた:開発者=ネゲントロピー演算・A さん〈上位の人〉=海洋毒素→ユウハシュ・CPU=海洋毒素→カレン)
 // npx tsx scripts/branch-test.ts multi5 --out <jsonl> …/まとめ:npx tsx scripts/branch-test.ts judgem <jsonl>
-const M: Record<string, { make: () => GameState; lines: Record<string, (g: GameState) => void> }> = {
+type Mk = [string, number, number?]; // [カードの key、持ち主(人の札は -1)、対象]。["解放", 覚醒体, 対象]・["終", -1]
+const playK = (...m: Mk[]) => (g: GameState) => { for (const [k, ow, t] of m) {
+  const p = g.players[g.active], a = legalActions(g).find((x) => k === "終" ? aKind(x) === AK.EndTurn : k === "解放" ? aKind(x) === AK.Burst && aIndex(x) === ow && (t === undefined || aTarget(x) === t)
+    : aKind(x) === AK.PlayCard && CARDS[p.hand[aIndex(x)].defId].key === k && p.hand[aIndex(x)].owner === ow && (t === undefined || aTarget(x) === t));
+  if (a === undefined) throw new Error(`打てない:${k}@${ow}→${t}`); step(g, a); } };
+const [DEATH, A1, KK, SUCK, ATK, A3, N4, K2, D2, SUN, C1, C2] = ["死の分析", "アイギス/1", "解放", "吸う", "攻撃", "アイギス/3", "ニムフィーア/4", "環行・ラモンナ/2②", "ドゥルセイン/3②", "迫る太陽", "クレメンタイン/1①", "クレメンタイン/2"];
+// side = どちらの勝率を数えるか(既定 0)
+export const M: Record<string, { make: () => GameState; side?: 0 | 1; lines: Record<string, (g: GameState) => void> }> = {
+  // ランク戦の記録2 通算ターン7(開発者・行動力6)
+  multi7: { make: S2.scene7, lines: {
+    "死の分析・硬化・吸う・環行軌跡、魂喰らいは残す(開発者)": playK([DEATH, -1, 0], [A1, 0], [KK, 2], [SUCK, -1, 2], [ATK, 0], [A3, 2, 4], [K2, 2, 4], ["終", -1]),
+    "開発者の手+魂喰らいも打つ": playK([DEATH, -1, 0], [A1, 0], [KK, 2], [SUCK, -1, 2], [ATK, 0], [A3, 2, 4], [K2, 2, 4], [D2, 2], ["終", -1]),
+    "死の分析・硬化・毒の蔓延、環行は解放しない": playK([DEATH, -1, 0], [A1, 0], [N4, 1], [ATK, 0], ["終", -1]),
+    "死の分析・硬化・毒の蔓延、環行を解放して凝視と魂喰らいも打つ": playK([DEATH, -1, 0], [A1, 0], [KK, 2], [N4, 1], [ATK, 0], [A3, 2, 4], [D2, 2], ["終", -1]),
+    "死の分析・吸う・毒の蔓延でアイギスは出血で落とす(Carbon)": playK([DEATH, -1, 0], [SUCK, -1, 2], [N4, 1], [KK, 2], [ATK, 0], [A3, 2, 4], ["終", -1]),
+  } },
+  // 同 通算ターン4(A さん・行動力4)
+  multi4a: { make: S2.scene4a, side: 1, lines: {
+    "迫る太陽・多重投影・硬化(A さん)": playK([SUN, -1, 5], [C1, 5], [ATK, 6], [KK, 6], [A1, 4], [ATK, 6], [ATK, 7], ["終", -1]),
+    "迫る太陽・心理的絞殺でアイギスを倒す": playK([SUN, -1, 5], [C2, 5, 0], [ATK, 6], [KK, 6], [ATK, 6], [ATK, 7], ["終", -1]),
+    "心理的絞殺・多重投影・硬化でアイギスを倒す": playK([C1, 5], [C2, 5, 0], [ATK, 6], [KK, 6], [A1, 4], [ATK, 6], [ATK, 7], ["終", -1]),
+  } },
   multi5: { make: SC.scene5, lines: {
     "ネゲ・攻環と旅を残す(開発者)": play(["死分", 0], ["ネゲ"], ["攻ア"], ["終"]),
     "ネゲ・旅を残す": play(["死分", 0], ["ネゲ"], ["攻環"], ["攻ア"], ["終"]),
@@ -45,8 +67,8 @@ if (process.argv[2] === "judgem") {
 } else if (M[process.argv[2]]) {
   const id = process.argv[2], t = M[id], st = Number(opt("--start", "0")), n = Number(opt("--max", "10")), ms = Number(opt("--ms", "100"));
   for (let p = st; p < st + n; p++) {
-    const w = determinize(t.make(), 0, 1000003 * (p + 1)), r: number[] = [];
-    for (const f of Object.values(t.lines)) { const g = cloneGame(w), bots = [createCpu({ timeMs: ms }), createCpu({ timeMs: ms })]; f(g); for (let k = 0; g.winner === -1 && k < 3000; k++) step(g, bots[g.active](g)); r.push(g.winner === 0 ? 1 : g.winner === 1 ? 0 : 0.5); }
+    const me = t.side ?? 0, w = determinize(t.make(), me, 1000003 * (p + 1)), r: number[] = [];
+    for (const f of Object.values(t.lines)) { const g = cloneGame(w), bots = [createCpu({ timeMs: ms }), createCpu({ timeMs: ms })]; f(g); for (let k = 0; g.winner === -1 && k < 3000; k++) step(g, bots[g.active](g)); r.push(g.winner === me ? 1 : g.winner === 1 - me ? 0 : 0.5); }
     appendFileSync(opt("--out", "/tmp/branch.jsonl"), JSON.stringify({ scene: id, p, r }) + "\n"); console.log(id, p, r.join(" "));
   }
 } else if (process.argv[2] === "judge") {

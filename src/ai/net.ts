@@ -1,4 +1,4 @@
-// 小型の Policy-Value Network(Carbon E0 2026-12-15 の ES-PVNet)の特徴量と推論。
+// 軽量 Policy-Value Network(Carbon E0 2026-12-15 の ES-PVNet)の特徴量と推論。
 // ・手番の側(g.active)から見る。使う情報は、公開の盤面・自分の手札・自分の山札の中身(順番は使わない)・相手の「見えている札」だけ
 // ・ここの形(寸法・並び)を変えたら、scripts/net-export.ts の出力と scripts/net-train.py も揃える
 // ・推論は Float32Array の手書きのループ(外のライブラリなし。ブラウザでも同じ物が動く)
