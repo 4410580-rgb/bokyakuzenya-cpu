@@ -13,6 +13,7 @@ import { puctMove as puctMoveV1 } from "../src/ai/puct_v1.ts";
 import { createNetBot } from "../src/ai/netpuct.ts";
 import { loadNet } from "../src/ai/net.ts";
 import { createCpu } from "../src/ai/cpu.ts";
+import { loadFrp } from "../src/ai/frp.ts";
 import { randomTeam, varyTeam, POISON_DECK, META_DECKS } from "../src/verify/teams.ts";
 
 const [aSpec, bSpec] = process.argv.slice(2);
@@ -26,6 +27,7 @@ const fixed = process.argv.includes("--fixed");
 const pool = opt("--pool", "random");
 const META = [POISON_DECK, ...Object.values(META_DECKS)];
 
+const floats = (f: string) => { const b = readFileSync(f); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); };
 type Bot = (g: GameState) => Action;
 function bot(spec: string): Bot {
   const [kind, rest] = spec.split(":");
@@ -38,7 +40,7 @@ function bot(spec: string): Bot {
   // net:w=重みのファイル(Float32 の並び)。ロールアウトなし(netpuct.ts)
   if (kind === "net") {
     const b = readFileSync(o.w); const net = loadNet(new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
-    return createNetBot({ net, maxIters: it, timeMs: ms, cPuct: o.c ? Number(o.c) : undefined, fpu: o.fpu ? Number(o.fpu) : undefined, fpuRoot: o.fpur ? Number(o.fpur) : undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined, skipForced: o.skip === "1", netMull: o.nmull ? Number(o.nmull) : undefined, oppPw: o.opw === "1", evalBlend: o.blend ? Number(o.blend) : undefined, roll: (o.roll as "old" | "net") ?? undefined, policyTemp: o.ptemp ? Number(o.ptemp) : undefined });
+    return createNetBot({ net, maxIters: it, timeMs: ms, cPuct: o.c ? Number(o.c) : undefined, fpu: o.fpu ? Number(o.fpu) : undefined, fpuRoot: o.fpur ? Number(o.fpur) : undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined, skipForced: o.skip === "1", netMull: o.nmull ? Number(o.nmull) : undefined, oppPw: o.opw === "1", evalBlend: o.blend ? Number(o.blend) : undefined, frp: o.frp ? loadFrp(floats(o.frp)) : undefined, roll: (o.roll as "old" | "net") ?? undefined, policyTemp: o.ptemp ? Number(o.ptemp) : undefined });
   }
   if (kind !== "puct") throw new Error(spec);
   const opts: PuctBotOpts = {

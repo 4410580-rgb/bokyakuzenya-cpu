@@ -104,6 +104,8 @@ export function actionSemKey(g: GameState, a: Action): number {
 // ---------- clone なしの速い点数(事前確率と rollout の方策) ----------
 // 今の探索の設定(searchPuct の初めに決める)。treeMode:木の事前確率、rollMode:rollout の方策、looseRoll:rollout も温存を許す(hold)
 let treeMode = 0, rollMode = 0, looseRoll = false;
+/** ロールアウトの手の選び方を差し替える(学習した Fast Rollout Policy)。null なら手書きの方策 */
+export type RollPick = (g: GameState, acts: Action[], rs: { v: number }) => Action;
 /** mode:0=v1、1=温存を許す(EndTurn の罰を緩め、0コストの加点なし)、2=0コストの加点だけ外す */
 export function actionPrior(g: GameState, a: Action, mode = 0): number {
   const k = aKind(a);
@@ -235,7 +237,7 @@ function burstReady(g: GameState, me: Side): boolean {
   return false;
 }
 
-function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, extend: boolean, soft: boolean, rs: { v: number }): void {
+function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, extend: boolean, soft: boolean, rs: { v: number }, pick?: RollPick): void {
   // 今のターンの終わりまで。木がまだ相手の番に入っていない(ルートと同じ自分のターン)なら相手の1ターンも。
   // extend:相手の番が終わって自分の番の初めに狂気解放・遅延効果があれば、その自分の番も(ターンをまたぐ準備の帰結を見る)
   const two = g.active === me && oppTurn && (rootTurn < 0 || g.turn <= rootTurn);
@@ -245,7 +247,7 @@ function rollout(g: GameState, me: Side, oppTurn: boolean, rootTurn: number, ext
   for (let k = 0; k < 180 && g.winner === -1; k++) {
     if (g.phase === 1) { step(g, pack(AK.Mulligan, 0)); continue; }
     const acts = legalActions(g);
-    step(g, soft ? rolloutPickSoftmax(g, acts, rs) : rolloutPick(g, acts, rs));
+    step(g, pick ? pick(g, acts, rs) : soft ? rolloutPickSoftmax(g, acts, rs) : rolloutPick(g, acts, rs));
     if (g.active !== lastActive) {
       lastActive = g.active;
       if (--turnsLeft <= 0) {
@@ -270,17 +272,17 @@ function leafValue(g: GameState, me: Side, w: EvalWeights, scale: number): numbe
  * 診断用(netpuct.ts の葉):今の既定のロールアウト(自分+相手の2ターン)を g の上で回し、今の CPU と同じ葉の価値を返す。
  * evalEnd を渡すと、回し終えた盤面の価値をその関数で出す
  */
-export function rolloutValue(g: GameState, me: Side, rs: { v: number }, evalEnd?: (g: GameState) => number): number {
+export function rolloutValue(g: GameState, me: Side, rs: { v: number }, evalEnd?: (g: GameState) => number, pick?: RollPick): number {
   blendValue = hasLearnedValue; useValueSet("cur"); rollMode = 2; looseRoll = false;
-  rollout(g, me, true, -1, false, true, rs);
+  rollout(g, me, true, -1, false, true, rs, pick);
   if (evalEnd && g.winner === -1) return evalEnd(g);
   return leafValue(g, me, DEFAULT_WEIGHTS, 250);
 }
 
 /** 今の既定のロールアウトの方策で、side の n ターン目の始めまで進める(マリガンの評価用) */
-export function rolloutToTurn(g: GameState, side: Side, n: number, rs: { v: number }): void {
+export function rolloutToTurn(g: GameState, side: Side, n: number, rs: { v: number }, pick?: RollPick): void {
   rollMode = 2; looseRoll = false;
-  for (let k = 0; k < 400 && g.winner === -1 && !(g.phase === 0 && g.active === side && g.players[side].turnsTaken >= n); k++) step(g, rolloutPickSoftmax(g, legalActions(g), rs));
+  for (let k = 0; k < 400 && g.winner === -1 && !(g.phase === 0 && g.active === side && g.players[side].turnsTaken >= n); k++) { const acts = legalActions(g); step(g, pick ? pick(g, acts, rs) : rolloutPickSoftmax(g, acts, rs)); }
 }
 
 export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoot?: PuctNode): SearchResult {

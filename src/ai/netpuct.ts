@@ -5,8 +5,9 @@ import { legalActions, step, pack, AK, type GameState, type Action, type Side } 
 import { nextU32 } from "../engine/rng.ts";
 import { determinize, type DeterminizeOpts } from "./belief.ts";
 import { chooseMulligan } from "./mulligan.ts";
-import { actionSemKey, revealsInfo, rolloutToTurn, rolloutValue } from "./puct.ts";
+import { actionSemKey, revealsInfo, rolloutToTurn, rolloutValue, type RollPick } from "./puct.ts";
 import { evaluate } from "./eval.ts";
+import { frpPick, type Frp } from "./frp.ts";
 import { actionLogit, encode, evalNet, newEnc, newPosition, type Net, type NodeCtx } from "./net.ts";
 
 export interface NetBotOpts {
@@ -30,6 +31,8 @@ export interface NetBotOpts {
   policyTemp?: number;
   /** 診断用:葉で今の CPU のロールアウトを回す。old = 価値も今の CPU(線形+ヒューリスティック)、net = 回し終えた盤面をネットワークで評価 */
   roll?: "old" | "net";
+  /** ロールアウトの手の選び方を、学習した Fast Rollout Policy にする。無ければ手書きの方策 */
+  frp?: Frp;
   /** 診断用:集計を受け取る入れ物 */
   stats?: NetStats;
 }
@@ -62,7 +65,7 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
   const eps = o.rootNoise ?? 0, noise = new Map<number, number>();
   let ns = (rs ^ 0x5bd1e995) >>> 0 || 1;
   const path: Edge[] = [], nodes: Node[] = [];
-  const rv = { v: 1 };
+  const rv = { v: 1 }, pick: RollPick | undefined = o.frp ? (g, acts, r) => frpPick(o.frp!, g, acts, r) : undefined;
   let iters = 0;
   while (iters < maxIters && (iters & 7 || performance.now() - t0 < timeMs)) {
     rs = nextU32(rs);
@@ -106,7 +109,7 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
       if (!e.child) {
         const r = o.roll ? { node: { ctx: null, n: 0, edges: new Map() } as Node, v: 0 } : makeNode(net, g);
         e.child = r.node; nodes.push(r.node); value = g.active === me ? r.v : -r.v;
-        if (o.roll) { rv.v = nextU32(rs) || 1; value = rolloutValue(g, me, rv, o.roll === "net" ? (q) => { encode(q, enc); const x = evalNet(net, enc).v; return q.active === me ? x : -x; } : undefined); }
+        if (o.roll) { rv.v = nextU32(rs) || 1; value = rolloutValue(g, me, rv, o.roll === "net" ? (q) => { encode(q, enc); const x = evalNet(net, enc).v; return q.active === me ? x : -x; } : undefined, pick); }
         if (o.evalBlend) value = (1 - o.evalBlend) * value + o.evalBlend * Math.tanh(evaluate(g, me) / 250);
         if (o.stats) { const z = o.stats, l = legalActions(g).length; z.iters++; z.depth += path.length; if (l === 1) z.forced++; if (g.turn !== truth.turn) z.crossed++; z.legal += l; }
         break;
@@ -126,7 +129,7 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
  * ネットワークのマリガン(Carbon E1):32通りの戻し方×同じシードの組で引き直し、ロールアウトで自分の starts ターン目の始めまで進めて、ネットワークの価値の平均で選ぶ。
  * 残す札が同じになる戻し方は1回だけ計算する
  */
-export function netMulligan(truth: GameState, net: Net, o: { starts?: number; samples?: number; seed?: number; determinize?: DeterminizeOpts } = {}): Action {
+export function netMulligan(truth: GameState, net: Net, o: { starts?: number; samples?: number; seed?: number; determinize?: DeterminizeOpts; frp?: Frp } = {}): Action {
   const me = truth.active as Side, n = Math.min(5, truth.players[me].hand.length), K = o.samples ?? 24, starts = o.starts ?? 2, hand = truth.players[me].hand;
   let s = (o.seed ?? truth.seq * 2654435761 + 12345) >>> 0 || 1; const seeds = Array.from({ length: K }, () => (s = nextU32(s)));
   const seen = new Set<string>(); let best = 0, bv = -Infinity;
@@ -138,7 +141,7 @@ export function netMulligan(truth: GameState, net: Net, o: { starts?: number; sa
       const g = determinize(truth, me, sd, o.determinize);
       step(g, pack(AK.Mulligan, m));
       if (g.phase === 1) step(g, pack(AK.Mulligan, 0)); // 相手のマリガン(仮に戻さない)
-      rolloutToTurn(g, me, starts, { v: (sd ^ 0x9e3779b9) >>> 0 || 1 });
+      rolloutToTurn(g, me, starts, { v: (sd ^ 0x9e3779b9) >>> 0 || 1 }, o.frp ? (q, acts, r) => frpPick(o.frp!, q, acts, r) : undefined);
       if (g.winner !== -1) sum += g.winner === me ? 1 : g.winner === 2 ? 0 : -1;
       else { encode(g, enc); const v = evalNet(net, enc).v; sum += g.active === me ? v : -v; }
     }
@@ -151,7 +154,7 @@ export function netMulligan(truth: GameState, net: Net, o: { starts?: number; sa
 export function createNetBot(o: NetBotOpts) {
   let reuse: Node | null = null, turn = -1, side = -1;
   return (g: GameState): Action => {
-    if (g.phase === 1) return o.netMull ? netMulligan(g, o.net, { starts: o.netMull, determinize: o.determinize }) : chooseMulligan(g, { turns: o.mulliganTurns ?? 1 });
+    if (g.phase === 1) return o.netMull ? netMulligan(g, o.net, { starts: o.netMull, determinize: o.determinize, frp: o.frp }) : chooseMulligan(g, { turns: o.mulliganTurns ?? 1 });
     if (g.turn !== turn || g.active !== side) { reuse = null; turn = g.turn; side = g.active; }
     const r = searchNet(g, o, reuse);
     reuse = r.child && !revealsInfo(g, r.action) ? r.child : null;
