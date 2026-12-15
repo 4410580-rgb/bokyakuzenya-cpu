@@ -5,7 +5,7 @@ import { legalActions, step, type GameState, type Action, type Side } from "../e
 import { nextU32 } from "../engine/rng.ts";
 import { determinize, type DeterminizeOpts } from "./belief.ts";
 import { chooseMulligan } from "./mulligan.ts";
-import { actionSemKey, revealsInfo } from "./puct.ts";
+import { actionSemKey, revealsInfo, rolloutValue } from "./puct.ts";
 import { evaluate } from "./eval.ts";
 import { actionLogit, encode, evalNet, newEnc, newPosition, type Net, type NodeCtx } from "./net.ts";
 
@@ -24,6 +24,8 @@ export interface NetBotOpts {
   evalBlend?: number;
   /** 診断用:Policy の温度(大きいほど均等に近い)。既定 1 */
   policyTemp?: number;
+  /** 診断用:葉で今の CPU のロールアウトを回す。old = 価値も今の CPU(線形+ヒューリスティック)、net = 回し終えた盤面をネットワークで評価 */
+  roll?: "old" | "net";
   /** 診断用:集計を受け取る入れ物 */
   stats?: NetStats;
 }
@@ -55,6 +57,7 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
   const eps = o.rootNoise ?? 0, noise = new Map<number, number>();
   let ns = (rs ^ 0x5bd1e995) >>> 0 || 1;
   const path: Edge[] = [], nodes: Node[] = [];
+  const rv = { v: 1 };
   let iters = 0;
   while (iters < maxIters && (iters & 7 || performance.now() - t0 < timeMs)) {
     rs = nextU32(rs);
@@ -93,6 +96,7 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
       if (o.skipForced) for (let k = 0; k < 20 && g.winner === -1; k++) { const f = legalActions(g); if (f.length !== 1) break; step(g, f[0]); }
       if (g.winner !== -1) { value = g.winner === me ? 1 : g.winner === 2 ? 0 : -1; break; }
       if (!e.child) { const r = makeNode(net, g); e.child = r.node; nodes.push(r.node); value = g.active === me ? r.v : -r.v;
+        if (o.roll) { rv.v = nextU32(rs) || 1; value = rolloutValue(g, me, rv, o.roll === "net" ? (q) => { encode(q, enc); const x = evalNet(net, enc).v; return q.active === me ? x : -x; } : undefined); }
         if (o.evalBlend) value = (1 - o.evalBlend) * value + o.evalBlend * Math.tanh(evaluate(g, me) / 250);
         if (o.stats) { const z = o.stats, l = legalActions(g).length; z.iters++; z.depth += path.length; if (l === 1) z.forced++; if (g.turn !== truth.turn) z.crossed++; z.legal += l; }
         break;

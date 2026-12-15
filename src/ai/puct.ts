@@ -266,6 +266,17 @@ function leafValue(g: GameState, me: Side, w: EvalWeights, scale: number): numbe
   return 0.7 * (2 * learnedWinProb(g, me) - 1) + 0.3 * h;
 }
 
+/**
+ * 診断用(netpuct.ts の葉):今の既定のロールアウト(自分+相手の2ターン)を g の上で回し、今の CPU と同じ葉の価値を返す。
+ * evalEnd を渡すと、回し終えた盤面の価値をその関数で出す
+ */
+export function rolloutValue(g: GameState, me: Side, rs: { v: number }, evalEnd?: (g: GameState) => number): number {
+  blendValue = hasLearnedValue; useValueSet("cur"); rollMode = 2; looseRoll = false;
+  rollout(g, me, true, -1, false, true, rs);
+  if (evalEnd && g.winner === -1) return evalEnd(g);
+  return leafValue(g, me, DEFAULT_WEIGHTS, 250);
+}
+
 export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoot?: PuctNode): SearchResult {
   const t0 = performance.now();
   const me = truth.active as Side;
