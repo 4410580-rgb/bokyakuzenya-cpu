@@ -2,7 +2,7 @@
 import { S, U, SourceKind, Aspect, DelayedKind, type Ctx, type FateHooks, type GameState, type TargetSpec } from "../types.ts";
 import { card, cardId, fateIds, CARDS, CHAR_LIST } from "../registry.ts";
 import {
-  hit, enemySide, gainMadness, loseMadness, draw, applyStatus, gs, gu, su, ss, alive, livingOf, heal, healFlat,
+  hit, enemySide, gainMadness, loseMadness, draw, applyStatus, inflict, gs, gu, su, ss, alive, livingOf, heal, healFlat,
   addShield, addShieldFlat, DK, gainCard, cleanse, behind, rand, randomLiving, extremeOf, mostHpLost, backOf, frontOf,
   discardWhere, addDelayed, registerDelayed, applyMystery, makeCard, addToDeckRandom, takeHistory, featherSeed,
   deadCount, loseLife, sideOf, effCost, pushHand, applyMystery as mystery, REMOVABLE_BUFFS_LIST, unitsOf,
@@ -43,7 +43,8 @@ function bestCostSkill(g: GameState, side: 0 | 1, owner: number, highest = true)
 // (お試し戦闘 16:41〜16:47:力1 → 5・力1+強化 → 7・力1+特効減少2 → 5・特効1〈カストル。「攻撃」は11〉→ 4)。特効も乗らない
 fate("腐朽の贈り物", 2, "ターン終了時、ライフ+シールドが最も高い敵に毒4ダメージ", {
   onTurnEnd: (ctx, u) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), true); if (t >= 0) hit(uc(ctx, u), t, 4, { kind: DK.Poison, noEff: true }); } });
-fate("吸う", 1, "「攻撃」で自身を15回復", { onAttackAfter: (ctx, u) => { heal(uc(ctx, u), u, 15); } });
+// 吸うの回復は特効も特効減少も乗らない(ランク戦の記録2 0107:特効減少2 でも15。開発者 2026-12-16 00:02)。重傷・死闘は効く
+fate("吸う", 1, "「攻撃」で自身を15回復", { onAttackAfter: (ctx, u) => { healFlat(ctx.g, u, 15); } });
 fate("旅の荷物", 2, "対象が装備している運命の札に変化。なければ幻視1枚、行動力を返す", {
   playInstead: (ctx, t, cost) => {
     const f = alive(ctx.g, t) ? gu(ctx.g, t, U.FateDefId) : 0;
@@ -131,7 +132,7 @@ fate("切断と危害", 3, "「攻撃」はライフ+シールドが最も高い
   // 出血はバリアで止まっても付く(計算後のダメージの150%。ランク戦の録画 0050:無効化で出血15)
   onAttackAfter: (ctx, u, _t, _dealt, _hits, final) => { const t = counter(ctx.g, u) - 1; if (t >= 0 && alive(ctx.g, t)) applyStatus(ctx.g, t, S.Bleed, Math.floor((final * 3) / 2), true); } }); // final は軟化など込み=二重に掛けない
 fate("夜に伏す", 2, "ターン終了時、ライフ+シールドが最も低い敵に出血(行動力上限×2)", {
-  onTurnEnd: (ctx, u) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), false); if (t >= 0) applyStatus(ctx.g, t, S.Bleed, 2 * ctx.g.players[sideOf(u)].apMax); } });
+  onTurnEnd: (ctx, u) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), false); if (t >= 0) inflict(uc(ctx, u), t, S.Bleed, 2 * ctx.g.players[sideOf(u)].apMax, true); } });
 fate("親友へ", 2, "狂気解放後、ライフ+シールドが最も低い味方にバリア3", {
   afterBurst: (ctx, u) => { const v = extremeOf(ctx.g, sideOf(u), false); if (v >= 0) applyStatus(ctx.g, v, S.Barrier, 3); } });
 fate("記憶障害", 2, "狂気解放後、行動力2。次のターンから行動力を1前借り(仮:1回)", {
@@ -249,7 +250,7 @@ fate("神王の讃歌", 4, "装備時に狂気30。味方の狂気解放の後�
   onEquip: (ctx, u) => { gainMadness(ctx.g, u, 30); }, afterBurst: godKing, onAllyBurst: (ctx, u) => godKing(ctx, u) });
 const feast = (ctx: Ctx, u: number) => {
   const eh = ctx.g.players[enemySide(sideOf(u))].hand;
-  for (const t of foes(ctx.g, u)) applyStatus(ctx.g, t, S.Bleed, 2 + 2 * eh.filter((c) => c.owner === t).length);
+  for (const t of foes(ctx.g, u)) inflict(uc(ctx, u), t, S.Bleed, 2 + 2 * eh.filter((c) => c.owner === t).length, true);
 };
 fate("狂魔の宴", 3, "装備時とターン開始時、敵全員に出血2(その敵の手札1枚ごとに+2)", { onEquip: feast, onTurnStart: feast });
 fate("冬の夜の追憶", 3, "ターン終了時、10シールドと狂気10", { onTurnEnd: (ctx, u) => { addShield(uc(ctx, u), u, 10); gainMadness(ctx.g, u, 10); } });
@@ -267,7 +268,7 @@ fate("慈悲の育み", 3, "ターン終了時、狂気が最も低い味方に�
     gainMadness(ctx.g, al.reduce((a, b) => (gu(ctx.g, b, U.Madness) < gu(ctx.g, a, U.Madness) ? b : a)), 8);
     const v = mostHpLost(ctx.g, sideOf(u)); if (v >= 0) heal(uc(ctx, u), v, 8);
   } });
-fate("迷いの道", 2, "狂気解放後、敵全員に出血10", { afterBurst: (ctx, u) => { for (const t of foes(ctx.g, u)) applyStatus(ctx.g, t, S.Bleed, 10); } });
+fate("迷いの道", 2, "狂気解放後、敵全員に出血10", { afterBurst: (ctx, u) => { for (const t of foes(ctx.g, u)) inflict(uc(ctx, u), t, S.Bleed, 10, true); } });
 fate("核溶解", 2, "ターン終了時、反撃6", { onTurnEnd: (ctx, u) => applyStatus(ctx.g, u, S.Counter, 6) });
 fate("計算不能な演算", 2, "狂気解放後、25シールド、他の味方に狂気10", {
   afterBurst: (ctx, u) => { addShield(uc(ctx, u), u, 25); for (const v of allies(ctx.g, u)) if (v !== u) gainMadness(ctx.g, v, 10); } });
@@ -340,7 +341,7 @@ fate("真理の門", 2, "装備者のスキルを初めて使った後、装備�
     if (i >= 0 && pushHand(ctx.g, sideOf(u), p.deck[i])) p.deck.splice(i, 1);
   } });
 fate("羊飼いの杖", 1, "毎ターン初めての狂気解放の後、一時的な特効+3", { afterBurst: (ctx, u) => { if (once(ctx.g, u)) applyStatus(ctx.g, u, S.TempSpecialEff, 3); } });
-const hat = (ctx: Ctx, u: number) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), false); if (t >= 0) applyStatus(ctx.g, t, S.CardInhibit, 7); };
+const hat = (ctx: Ctx, u: number) => { const t = extremeOf(ctx.g, enemySide(sideOf(u)), false); if (t >= 0) inflict(uc(ctx, u), t, S.CardInhibit, 7, true); };
 fate("魔女のつば広帽子", 1, "ターン開始時、ライフ+シールドが最も低い敵にカード阻害7。撃破した後にも1回", { onTurnStart: hat, onKill: (ctx, u) => hat(ctx, u) });
 fate("汚泥の中の童話", 3, "攻撃・スキル・狂気解放のダメージ・治癒・シールド+15〜35%", { powerPct: (g, _u, src) => (src & ASB ? 15 + rand(g, 21) : 0) });
 fate("催眠の振り子", 3, "狂気解放後、狂気が最も高い敵から狂気30を失わせ、虚無", {

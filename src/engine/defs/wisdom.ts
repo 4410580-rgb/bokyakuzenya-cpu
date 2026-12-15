@@ -2,7 +2,7 @@
 import { S, DelayedKind, CardFlag, type Ctx } from "../types.ts";
 import { card, char, cardId, CARDS } from "../registry.ts";
 import {
-  hit, hitRandom, hitAllEnemies, enemySide, gainMadness, loseMadness, draw, applyStatus, gs, gu, alive, livingOf,
+  hit, hitRandom, hitAllEnemies, enemySide, gainMadness, loseMadness, draw, applyStatus, inflict, gs, gu, alive, livingOf,
   addShield, DK, gainCard, cleanse, behind, rand, randomLiving, discardWhere, addDelayed, registerDelayed,
   revive, heal, unitsOf, makeCard, frontOf, ownerOfSkill,
 } from "../core.ts";
@@ -157,13 +157,13 @@ card({ key: "クレメンタイン/1①", name: "クレメンタイン1①", kin
 card({ key: "クレメンタイン/2", name: "クレメンタイン2", kind: "skill", cost: 2, target: "enemy", text: "12ダメージ、相手のその覚醒体の手札を全部捨てさせる",
   play(ctx, a) { hit(ctx, a.target, 12); discardWhere(ctx, enemySide(ctx.side), (c) => c.owner === a.target); } });
 card({ key: "クレメンタイン/1②", name: "クレメンタイン1②", kind: "skill", cost: 1, target: "none", text: "相手に5枚引かせ、敵全員に出血10",
-  play(ctx) { draw(ctx.g, enemySide(ctx.side), 5); for (const t of enemies(ctx)) applyStatus(ctx.g, t, S.Bleed, 10); } });
+  play(ctx) { draw(ctx.g, enemySide(ctx.side), 5); for (const t of enemies(ctx)) inflict(ctx, t, S.Bleed, 10); } });
 char({ key: "クレメンタイン", name: "クレメンタイン", attr: "知恵", hp: 98, skills: ["クレメンタイン/1①", "クレメンタイン/1②", "クレメンタイン/2"],
   burst: { target: "enemy", text: "20ダメージ、対象の手札と手札の運命の札・キーオーダーを全部捨てさせる。貫通",
     play(ctx, a) {
-      const b = behind(ctx.g, a.target);
+      const b = behind(ctx.g, a.target), vision = cardId("幻視");
       hit(ctx, a.target, 20, { pierce: true });
-      discardWhere(ctx, enemySide(ctx.side), (c) => c.owner === a.target || c.owner === b || c.owner < 0);
+      discardWhere(ctx, enemySide(ctx.side), (c) => c.owner === a.target || c.owner === b || (c.owner < 0 && c.defId !== vision)); // 幻視は捨てられない(ランク戦の記録2 0095)
     } } });
 
 void gs; void gu; void alive; void heal; void unitsOf; void makeCard; void hitRandom;

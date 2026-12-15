@@ -2,7 +2,7 @@
 import { S, U, DelayedKind, type Ctx, type CardInst } from "../types.ts";
 import { card, char, cardId, CARDS, CHAR_LIST } from "../registry.ts";
 import {
-  hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, draw, applyStatus, gs, gu, su, ss, alive,
+  hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, draw, applyStatus, inflict, gs, gu, su, ss, alive,
   livingOf, heal, addShield, loseLife, rand, DK, addDelayed, registerDelayed, gainCard, extremeOf, cleanse,
   unitsOf, revive, deadCount, sideOf, makeCard, discardWhere, takeHistory, healFlat, healExact, addShieldFlat, addDelayedHeal,
 } from "../core.ts";
@@ -124,7 +124,7 @@ card({ key: "タヴィ/3", name: "超越と回帰", kind: "skill", cost: 3, targ
   } });
 char({ key: "タヴィ", name: "タヴィ", attr: "知恵", hp: 102, skills: ["タヴィ/2", "タヴィ/5", "タヴィ/3"],
   burst: { target: "none", play(ctx) {
-    for (const t of livingOf(ctx.g, enemySide(ctx.side))) { hit(ctx, t, 10); applyStatus(ctx.g, t, S.MadnessSeal, 25); }
+    for (const t of livingOf(ctx.g, enemySide(ctx.side))) { hit(ctx, t, 10); inflict(ctx, t, S.MadnessSeal, 25); }
   } } });
 
 // ===== 凶星 =====
@@ -139,7 +139,7 @@ card({ key: "ジェンキン/3①", name: "三つ刃の棘", kind: "skill", cost
   play(ctx, a) {
     const r = hit(ctx, a.target, 8, { kind: DK.ParalyzePoison });
     void r;
-    if (alive(ctx.g, a.target)) applyStatus(ctx.g, a.target, S.Bleed, 8);
+    if (alive(ctx.g, a.target)) inflict(ctx, a.target, S.Bleed, 8);
   } });
 card({ key: "ジェンキン/3②", name: "街頭の仲間", kind: "skill", cost: 3, choices: 3, choiceLabels: ["疫病鼠×3", "帯電鼠×3", "痴呆鼠×3"], target: "none",
   play(ctx, a) { for (let i = 0; i < 3; i++) gainCard(ctx.g, ctx.side, cardId(RATS[a.choice]), ctx.self); } });

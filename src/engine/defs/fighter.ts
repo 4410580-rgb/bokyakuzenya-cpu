@@ -2,7 +2,7 @@
 import { S, U, DelayedKind, type Ctx } from "../types.ts";
 import { card, char, CARDS } from "../registry.ts";
 import {
-  hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, gs, gu, ss, alive, livingOf,
+  hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, inflict, gs, gu, ss, alive, livingOf,
   heal, healFlat, healExact, loseLife, DK, extremeOf, cleanse, behind, rand, randomLiving, tauntedOf, deadCount, discardWhere,
   addDelayed, registerDelayed, makeCard, addToDeckRandom, isAttackCard,
 splitDamage, } from "../core.ts";
@@ -16,7 +16,7 @@ const ambush = (ctx: Ctx) => ctx.g.players[ctx.side].cardsPlayed === 0;
 
 const DELAY_EMPOWER = registerDelayed((ctx, d) => { applyStatus(ctx.g, d.targetUnit, S.Empower, 1); });
 const DELAY_MADNESS = registerDelayed((ctx, d) => { gainMadness(ctx.g, d.targetUnit, d.value); });
-const DELAY_WEAKPOINT = registerDelayed((ctx) => { for (const t of enemies(ctx)) applyStatus(ctx.g, t, S.WeakPoint, 1); });
+const DELAY_WEAKPOINT = registerDelayed((ctx, d) => { applyStatus(ctx.g, d.targetUnit, S.WeakPoint, 1); });
 
 // ---- 「24」 ----
 card({ key: "24/2①", name: "「24」2①", kind: "skill", cost: 2, target: "enemy", text: "麻痺6・毒6ダメージ(麻痺中なら両方2倍)",
@@ -55,7 +55,8 @@ char({ key: "ハムリン", name: "ハムリン", attr: "闘争", hp: 101, skill
 
 // ---- キャティグラ ----
 card({ key: "キャティグラ/2①", name: "すべての終わり", kind: "skill", cost: 2, target: "none", text: "敵全員に遅延:弱点",
-  play(ctx) { addDelayed(ctx.g, { side: ctx.side, kind: DelayedKind.Other, sourceUnit: ctx.self, targetUnit: -1, effectId: DELAY_WEAKPOINT, value: 0 }); } });
+  // 付けられた側の次のターン開始で付く(ランク戦の記録2 0076)
+  play(ctx) { for (const t of enemies(ctx)) addDelayed(ctx.g, { side: enemySide(ctx.side), kind: DelayedKind.Other, sourceUnit: ctx.self, targetUnit: t, effectId: DELAY_WEAKPOINT, value: 0 }); } });
 card({ key: "キャティグラ/X", name: "告死の魔弾", kind: "skill", cost: "x", target: "none", text: "ライフ+シールドが最も高い敵に10ダメージ。消費した行動力1ごとに+8",
   play(ctx) {
     const spent = (ctx as Ctx & { cost?: number }).cost ?? 0;
@@ -71,7 +72,7 @@ char({ key: "キャティグラ", name: "キャティグラ", attr: "闘争", hp
 card({ key: "ムシェット/3", name: "破霧の強襲", kind: "skill", asAttack: true, cost: 3, target: "none", text: "ランダムに3回2ダメージ。このターンの「攻撃」1枚ごとに+2。「攻撃」扱い",
   play(ctx) { hitRandom(ctx, 2 + 2 * ctx.g.players[ctx.side].attacksPlayed, 3, atkOpts(ctx)); } });
 card({ key: "ムシェット/2", name: "破滅の裂断", kind: "skill", cost: 2, uses: 3, retain: true, target: "none", text: "敵全員に出血6。「攻撃」を1枚使うたび消費-1。3回使用可能",
-  play(ctx) { for (const t of enemies(ctx)) applyStatus(ctx.g, t, S.Bleed, 6); },
+  play(ctx) { for (const t of enemies(ctx)) inflict(ctx, t, S.Bleed, 6); },
   retainAfterPlay(_ctx, self, played) {
     const d = CARDS[played.defId];
     if (d.kind === "attack" || d.asAttack) self.costMod -= 1;
@@ -160,7 +161,7 @@ card({ key: "ダフォダイル/2", name: "千面重畳", kind: "skill", cost: 2
     p.thousandFoldBonus += 4;
   } });
 card({ key: "ダフォダイル/1", name: "次元の追跡", kind: "skill", cost: 1, target: "enemy", text: "カード阻害10",
-  play(ctx, a) { applyStatus(ctx.g, a.target, S.CardInhibit, 10); } });
+  play(ctx, a) { inflict(ctx, a.target, S.CardInhibit, 10); } });
 card({ key: "ダフォダイル/3", name: "魂の追撃", kind: "skill", cost: 3, target: "enemy", text: "20ダメージ、貫通",
   play(ctx, a) { hit(ctx, a.target, 20, { pierce: true }); } });
 char({ key: "ダフォダイル", name: "ダフォダイル", attr: "闘争", hp: 103, skills: ["ダフォダイル/2", "ダフォダイル/1", "ダフォダイル/3"],

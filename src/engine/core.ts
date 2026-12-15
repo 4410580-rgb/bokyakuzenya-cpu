@@ -241,7 +241,8 @@ export function applyStatus(g: GameState, u: number, s: S, n: number, raw = fals
     L(g, `${unitName(g, u)}:${statusName(s)}と${statusName(m.opposite)}が相殺して両方消えた`);
     return;
   }
-  if ((s === S.Bleed || s === S.Poison) && !raw) n = F.dotPoints(n, gs(g, u, S.Vulnerable) > 0, gs(g, u, S.WeakPoint) > 0, gs(g, u, S.Sturdy) > 0);
+  // カード阻害も付ける時に弱点で増え、弱点は消えない(開発者 2026-12-16 00:02)。狂気封印も同じと見る(仮)
+  if ((s === S.Bleed || s === S.Poison || s === S.CardInhibit || s === S.MadnessSeal) && !raw) n = F.dotPoints(n, gs(g, u, S.Vulnerable) > 0, gs(g, u, S.WeakPoint) > 0, gs(g, u, S.Sturdy) > 0);
   let v = gs(g, u, s) + n;
   if (s === S.Barrier) v = Math.min(v, Math.max(gs(g, u, S.Barrier), F.barrierCap(gs(g, u, S.DeathMatch))));
   else if (m.max > 0) v = Math.min(v, m.max);
@@ -257,6 +258,21 @@ export function applyStatus(g: GameState, u: number, s: S, n: number, raw = fals
   } else if (s === S.Void) {
     g.delayed = g.delayed.filter((d) => !(d.kind === DelayedKind.Madness && d.targetUnit === u));
   }
+}
+
+/**
+ * 点数を付けるスキル・狂気解放・運命の札(出血・カード阻害・狂気封印):使い手の補正を掛けて切り上げてから付ける。受ける側の補正は applyStatus。
+ * 実機(ランク戦の記録2):狂乱の促進の出血10が、迫る太陽で13、迫る太陽+特効減少2で10。強化・倦怠は開発者 2026-12-14 05:11。
+ * 力は乗せない(仮・未確認)。運命の札から付ける物は特効・特効減少を掛けない(noEff。腐朽の贈り物と同じと見る・仮)
+ */
+export function inflict(ctx: Ctx, t: number, s: S, base: number, noEff = false) {
+  const g = ctx.g, u = ctx.self;
+  if (!alive(g, t) || base <= 0) return;
+  applyStatus(g, t, s, F.attackSide({
+    base, strength: 0, effPts: noEff ? 0 : effPtsOf(g, u), upPct: upPctOf(ctx, u), downEffPts: u >= 0 && !noEff ? gs(g, u, S.SpecialEffDown) : 0,
+    empower: u >= 0 && gs(g, u, S.Empower) > 0, weaken: u >= 0 && gs(g, u, S.Weaken) > 0, chargePts: 0,
+    confusionPct: u >= 0 && gs(g, u, S.Confusion) > 0 ? 15 + rand(g, 21) : 0, extraMulPct: cardMulPct(ctx),
+  }));
 }
 
 /** 解除。返り値は解除した種類の数 */
@@ -472,6 +488,7 @@ function hitOne(ctx: Ctx, t: number, base: number, o: DmgOpts, mulPct: number, r
     ss(g, t, S.Barrier, gs(g, t, S.Barrier) - 1);
     applySideStatus(ctx, t, kind, final, applyComa); // 付与は止まらない(ユーザー確認)。毒の点数は止まる前のダメージの数(仮・未確認)
     gainMadness(g, t, madGain);
+    ss(g, t, S.WeakPoint, 0); // バリアで止まっても弱点は消える(ランク戦の記録2 0095)
     onActiveHit(ctx, t, s); // バリアで0でも反撃などは起きる(実機 2026-12-14 B2③)。キーオーダー(使い手 -1)でも起きる
     return;
   }
@@ -947,10 +964,12 @@ export function fireDelayedHeals(g: GameState, side: Side) {
 }
 
 // ---------- 行動力消費 ----------
+/** Xコストで消費する行動力の上限(開発者 2026-12-16 00:02・ランク戦の記録2:行動力6で5だけ消費) */
+export const X_COST_MAX = 5;
 export function effCost(g: GameState, side: Side, c: CardInst): number {
   const d = CARDS[c.defId];
   if (d.cost === "null") return 0;
-  if (d.cost === "x") return g.players[side].ap;
+  if (d.cost === "x") return Math.min(X_COST_MAX, g.players[side].ap);
   let v = d.cost + c.costMod - c.phantomDisc;
   if (c.owner >= 0 && gs(g, c.owner, S.SayaNextCostMinus2) > 0) v -= 2;
   if (v < 0) v = 0;

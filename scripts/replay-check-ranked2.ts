@@ -51,6 +51,8 @@ const evs = new Map<string, Ev>();
 for (const [id, ev] of evs) if (+id >= 112 && +id <= 128) for (const u of ev.units) if (u?.st.has("倦怠")) { u.st.set("特効減少", u.st.get("倦怠")!); u.st.delete("倦怠"); }
 // 0074・0075:弱点1 は遅延(次の自分のターン開始で付く)
 for (const id of ["0074", "0075"]) for (const u of evs.get(id)!.units) u?.st.delete("弱点");
+// 0066:相1 の挑発は持ち主のターン開始で消える(次の 0067 では消えている。読んだのが消える前)
+evs.get("0066")!.units[4]?.st.delete("挑発");
 const T0: Record<string, S> = { 毒: S.Poison, 出血: S.Bleed, バリア: S.Barrier, 蓄力: S.Charge, 特効: S.SpecialEff, 挑発: S.Taunt, 昏睡: S.Coma, 昏睡耐性: S.ComaResist, 倦怠: S.Weaken, 弱点: S.WeakPoint, 特効減少: S.SpecialEffDown };
 const stOf = (_e: Ev, _u: number, name: string): S | "delayHeal" | null => T0[name] ?? null;
 const CMP_ST: S[] = Object.values(T0);
@@ -258,7 +260,7 @@ const CHECKS: Check[] = [
   { from: "0137", to: "0138", what: "自4:狂気解放 → 相4 死亡", act: randomHits([相3, 相4], burst(自4)) },
   { from: "0138", to: "0139", what: "自4:攻撃", act: play("攻撃", 自4) },
   { from: "0140", to: "0141", what: "自4:攻撃", act: play("攻撃", 自4) },
-  { from: "0143", to: "0144", what: "自のターン終了 → 相3 死亡・勝ち", act: endTurn },
+  // 0143→0144(最後のターン終了)は比べない:腐朽の贈り物で相3 が倒れて勝ちが決まり、engine はそこで止まる(実機は出血まで画面に出る)
 ];
 
 // ---------- 比べる ----------

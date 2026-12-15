@@ -2,7 +2,7 @@
 import { S, type Ctx } from "../types.ts";
 import { card, char, cardId } from "../registry.ts";
 import {
-  hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, gs, livingOf, addShield, DK,
+  hit, hitRandom, hitAllEnemies, frontOf, enemySide, gainMadness, applyStatus, inflict, gs, livingOf, addShield, DK,
   gainCard, extremeOf, behind, tickDamage, deadCount,
 splitDamage, } from "../core.ts";
 
@@ -28,10 +28,10 @@ card({ key: "ユウハシュ/1", name: "血の宣告", kind: "skill", cost: 1, t
 card({ key: "ユウハシュ/4", name: "叫喚", kind: "skill", cost: 4, target: "none", text: "ランダムに3回(行動力上限×2)ダメージ",
   play(ctx) { hitRandom(ctx, 2 * ctx.g.players[ctx.side].apMax, 3); } });
 card({ key: "ユウハシュ/2", name: "血の哀歌", kind: "skill", cost: 2, phantom: true, target: "enemy", text: "出血8。幻影",
-  play(ctx, a) { applyStatus(ctx.g, a.target, S.Bleed, 8); } });
+  play(ctx, a) { inflict(ctx, a.target, S.Bleed, 8); } });
 char({ key: "ユウハシュ", name: "ユウハシュ", attr: "凶星", hp: 99, skills: ["ユウハシュ/1", "ユウハシュ/4", "ユウハシュ/2"],
   burst: { target: "enemy", text: "出血40、貫通",
-    play(ctx, a) { const b = behind(ctx.g, a.target); for (const t of [a.target, b]) if (t >= 0) applyStatus(ctx.g, t, S.Bleed, 40); } } });
+    play(ctx, a) { const b = behind(ctx.g, a.target); for (const t of [a.target, b]) if (t >= 0) inflict(ctx, t, S.Bleed, 40); } } });
 
 // ---- ソレール ----
 card({ key: "ソレール/1", name: "ソレール1", kind: "skill", cost: 1, target: "none", text: "ライフ+シールドが最も低い敵に6ダメージ。死亡している覚醒体1体ごとに追加1回",
@@ -39,7 +39,7 @@ card({ key: "ソレール/1", name: "ソレール1", kind: "skill", cost: 1, tar
 card({ key: "ソレール/2", name: "ソレール2", kind: "skill", cost: 2, target: "enemy", text: "倦怠、軟化",
   play(ctx, a) { applyStatus(ctx.g, a.target, S.Weaken, 1); applyStatus(ctx.g, a.target, S.Vulnerable, 1); } });
 card({ key: "ソレール/3", name: "ソレール3", kind: "skill", cost: 3, target: "enemy", text: "出血36",
-  play(ctx, a) { applyStatus(ctx.g, a.target, S.Bleed, 36); } });
+  play(ctx, a) { inflict(ctx, a.target, S.Bleed, 36); } });
 char({ key: "ソレール", name: "ソレール", attr: "凶星", hp: 91, skills: ["ソレール/1", "ソレール/2", "ソレール/3"],
   burst: { target: "none", text: "ライフ+シールドが最も高い敵に64ダメージ",
     play(ctx) { const t = extremeOf(ctx.g, enemySide(ctx.side), true); if (t >= 0) hit(ctx, t, 64); } } });
@@ -68,7 +68,7 @@ char({ key: "トゥルー", name: "トゥルー", attr: "凶星", hp: 93, skills
 card({ key: "リッツ/5", name: "リッツ5", kind: "skill", cost: 5, prepare: 1, target: "enemy", text: "32ダメージ。準備1",
   play(ctx, a) { hit(ctx, a.target, 32); } });
 card({ key: "リッツ/3", name: "リッツ3", kind: "skill", cost: 3, target: "none", text: "敵全員に出血16",
-  play(ctx) { for (const t of enemies(ctx)) applyStatus(ctx.g, t, S.Bleed, 16); } });
+  play(ctx) { for (const t of enemies(ctx)) inflict(ctx, t, S.Bleed, 16); } });
 card({ key: "リッツ/0", name: "リッツ0", kind: "skill", cost: 0, target: "none", text: "強化、バリア1",
   play(ctx) { applyStatus(ctx.g, ctx.self, S.Empower, 1); applyStatus(ctx.g, ctx.self, S.Barrier, 1); } });
 char({ key: "リッツ", name: "リッツ", attr: "凶星", hp: 90, skills: ["リッツ/5", "リッツ/3", "リッツ/0"],
