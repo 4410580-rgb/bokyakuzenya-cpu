@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/selfplay-net.ts {n} {start} --w data/net/iter1.bin --roll net --mull 2 --base 2000000 --out {out}", "shards": 20, "per": 400, "start": 100000}
