@@ -9,7 +9,7 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { newGame, step, legalActions, type Team, type Side, type Action } from "../src/engine/index.ts";
 import { nextU32 } from "../src/engine/rng.ts";
 import { actionSemKey, revealsInfo } from "../src/ai/puct.ts";
-import { searchNet, type NetSearchResult } from "../src/ai/netpuct.ts";
+import { searchNet, netMulligan, type NetSearchResult } from "../src/ai/netpuct.ts";
 import { loadNet } from "../src/ai/net.ts";
 import { chooseMulligan } from "../src/ai/mulligan.ts";
 import { randomTeam, tierTeam, varyTeam, POISON_DECK, META_DECKS } from "../src/verify/teams.ts";
@@ -17,6 +17,8 @@ import { randomTeam, tierTeam, varyTeam, POISON_DECK, META_DECKS } from "../src/
 const n = Number(process.argv[2] ?? 4), start = Number(process.argv[3] ?? 0);
 const opt = (k: string, d: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const out = opt("--out", "data/selfplay-net.jsonl"), FULL = Number(opt("--full", "2400")), FAST = Number(opt("--fast", "300")), PF = Number(opt("--p", "0.25")), BASE = Number(opt("--base", "1000000"));
+// --roll net:葉でロールアウトを回して、終わった盤面をネットワークで評価する(折衷の形)。--mull 2|3:ネットワークのマリガン(自分の何ターン目の始めで評価するか。0 は今までの物)
+const ROLL = (opt("--roll", "") || undefined) as "net" | undefined, MULL = Number(opt("--mull", "0"));
 const b = readFileSync(opt("--w", "data/net/iter0.bin")), net = loadNet(new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
 // 制限(開発者 2026-12-15 16:21:デバフ全体解除は不可・オジール不可。カーシアは仮)
 const BAN = new Set(["オジール", "ティンクト", "カーシア", "貴族の杖"]);
@@ -46,18 +48,18 @@ for (let id = start; id < start + n; id++) {
   const keep: (NetSearchResult["child"])[] = [null, null]; let turn = -1;
   const t0 = performance.now();
   for (let k = 0; g.winner === -1 && k < 4000; k++) {
-    if (g.phase === 1) { const a = chooseMulligan(g, { turns: 1 }); actions.push(a); step(g, a); continue; }
+    if (g.phase === 1) { const a = MULL ? netMulligan(g, net, { starts: MULL, seed: seed + g.active }) : chooseMulligan(g, { turns: 1 }); actions.push(a); step(g, a); continue; }
     const acts = legalActions(g), me = g.active;
     if (g.turn !== turn) { keep[0] = keep[1] = null; turn = g.turn; }
     let a = acts[0], r: NetSearchResult | null = null;
     if (acts.length > 1) {
       const full = u() < PF;
       // 深く読む手は、浅い木の残りとノイズなしの訪問を混ぜないため、木を作り直す
-      r = searchNet(g, { net, maxIters: full ? FULL : FAST, rootNoise: full ? 0.25 : 0, seed: (rs = nextU32(rs)) }, full ? null : keep[me]);
+      r = searchNet(g, { net, maxIters: full ? FULL : FAST, rootNoise: full ? 0.25 : 0, skipForced: true, roll: ROLL, seed: (rs = nextU32(rs)) }, full ? null : keep[me]);
       const ns = acts.map((x) => r!.root.edges.get(actionSemKey(g, x))?.n ?? 0);
       if (full) { pis.push([actions.length, acts.map((x, i) => [x, ns[i]] as [number, number]).filter((x) => x[1] > 0)]); qs.push([actions.length, Math.round(r.value * 1000) / 1000]); }
       a = r.action;
-      if (g.turn <= 6) { let x = u() * ns.reduce((p, q) => p + q, 0); for (let i = 0; i < acts.length; i++) { x -= ns[i]; if (x < 0) { a = acts[i]; break; } } }
+      if (g.turn <= 6) { const ks = acts.map((x) => actionSemKey(g, x)), n1 = ns.map((v, i) => (ks.indexOf(ks[i]) === i ? v : 0)); let x = u() * n1.reduce((p, q) => p + q, 0); for (let i = 0; i < acts.length; i++) { x -= n1[i]; if (x < 0) { a = acts[i]; break; } } }
     }
     const ch = r ? r.root.edges.get(actionSemKey(g, a))?.child ?? null : null;
     keep[me] = ch && !revealsInfo(g, a) ? ch : null;

@@ -277,6 +277,12 @@ export function rolloutValue(g: GameState, me: Side, rs: { v: number }, evalEnd?
   return leafValue(g, me, DEFAULT_WEIGHTS, 250);
 }
 
+/** 今の既定のロールアウトの方策で、side の n ターン目の始めまで進める(マリガンの評価用) */
+export function rolloutToTurn(g: GameState, side: Side, n: number, rs: { v: number }): void {
+  rollMode = 2; looseRoll = false;
+  for (let k = 0; k < 400 && g.winner === -1 && !(g.phase === 0 && g.active === side && g.players[side].turnsTaken >= n); k++) step(g, rolloutPickSoftmax(g, legalActions(g), rs));
+}
+
 export function searchPuct(truth: GameState, budget: SearchBudget = {}, reuseRoot?: PuctNode): SearchResult {
   const t0 = performance.now();
   const me = truth.active as Side;
@@ -406,7 +412,9 @@ export function createPuctBot(opts: PuctBotOpts = {}) {
     if (opts.onRoot && r.iters > 0) opts.onRoot(g, legalActions(g).map((a) => [a, r.root.edges.get(actionSemKey(g, a))?.n ?? 0] as [Action, number]));
     if (opts.sampleTurns && g.turn <= opts.sampleTurns && r.iters > 0) {
       const acts = legalActions(g);
-      const ns = acts.map((a) => r.root.edges.get(actionSemKey(g, a))?.n ?? 0);
+      const keys = acts.map((a) => actionSemKey(g, a));
+      // 同じ意味の手(同じキャラの「攻撃」2枚など)は1つのエッジなので、1回だけ数える(Carbon E1)
+      const ns = keys.map((k, i) => (keys.indexOf(k) === i ? r.root.edges.get(k)?.n ?? 0 : 0));
       const tot = ns.reduce((x, y) => x + y, 0);
       if (tot > 0) {
         rs.v = nextU32(rs.v);

@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/sprt.ts \"net:w=data/net/iter1.bin,skip=1,roll=net,ms=200,nmull=2\" \"net:w=data/net/iter1.bin,skip=1,roll=net,ms=200\" --out {out} --start {start} --max {n} --fixed --pool random", "shards": 8, "per": 25}

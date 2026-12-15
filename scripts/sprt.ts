@@ -35,7 +35,7 @@ function bot(spec: string): Bot {
   // net:w=重みのファイル(Float32 の並び)。ロールアウトなし(netpuct.ts)
   if (kind === "net") {
     const b = readFileSync(o.w); const net = loadNet(new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)));
-    return createNetBot({ net, maxIters: it, timeMs: ms, cPuct: o.c ? Number(o.c) : undefined, fpu: o.fpu ? Number(o.fpu) : undefined, fpuRoot: o.fpur ? Number(o.fpur) : undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined, skipForced: o.skip === "1", evalBlend: o.blend ? Number(o.blend) : undefined, roll: (o.roll as "old" | "net") ?? undefined, policyTemp: o.ptemp ? Number(o.ptemp) : undefined });
+    return createNetBot({ net, maxIters: it, timeMs: ms, cPuct: o.c ? Number(o.c) : undefined, fpu: o.fpu ? Number(o.fpu) : undefined, fpuRoot: o.fpur ? Number(o.fpur) : undefined, mulliganTurns: o.mull ? (Number(o.mull) as 1 | 2) : undefined, skipForced: o.skip === "1", netMull: o.nmull ? Number(o.nmull) : undefined, oppPw: o.opw === "1", evalBlend: o.blend ? Number(o.blend) : undefined, roll: (o.roll as "old" | "net") ?? undefined, policyTemp: o.ptemp ? Number(o.ptemp) : undefined });
   }
   if (kind !== "puct") throw new Error(spec);
   const opts: PuctBotOpts = {

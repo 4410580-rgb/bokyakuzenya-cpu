@@ -1,11 +1,11 @@
 // ロールアウトの無い PUCT(Carbon E0 2026-12-15)。葉は Policy-Value Network(net.ts)1回だけで評価する。
 // puct.ts と同じ所:毎反復ルートで determinize・意味のエッジキー・同じターンの Tree Reuse(引いた・乱数が進んだ時は作り直す)
 // 違う所:ロールアウトなし・手書きの Prior と評価のブレンドなし・Progressive Widening なし・FPU は親の平均 − 0.15(ルートは − 0.05)
-import { legalActions, step, type GameState, type Action, type Side } from "../engine/index.ts";
+import { legalActions, step, pack, AK, type GameState, type Action, type Side } from "../engine/index.ts";
 import { nextU32 } from "../engine/rng.ts";
 import { determinize, type DeterminizeOpts } from "./belief.ts";
 import { chooseMulligan } from "./mulligan.ts";
-import { actionSemKey, revealsInfo, rolloutValue } from "./puct.ts";
+import { actionSemKey, revealsInfo, rolloutToTurn, rolloutValue } from "./puct.ts";
 import { evaluate } from "./eval.ts";
 import { actionLogit, encode, evalNet, newEnc, newPosition, type Net, type NodeCtx } from "./net.ts";
 
@@ -15,6 +15,10 @@ export interface NetBotOpts {
   cPuct?: number; // 既定 1.4
   fpu?: number; fpuRoot?: number; // 既定 0.15・0.05
   mulliganTurns?: 1 | 2; // 既定 1
+  /** ネットワークのマリガン:自分の何ターン目の始めの盤面で評価するか。既定なし(今までのマリガン) */
+  netMull?: number;
+  /** 相手の番のノードだけ、候補を P の上位 6+2√N 本に絞る(見えていない札で候補が広がりすぎるため。Carbon E1)。既定 false */
+  oppPw?: boolean;
   rootNoise?: number; // 既定 0(自己対戦で 0.25)
   seed?: number;
   determinize?: DeterminizeOpts;
@@ -88,8 +92,10 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
         for (let i = 0; i < m; i++) PM[i] = (1 - eps) * PM[i] + (eps * noise.get(PE[i].key)!) / nt;
       }
       const pq = sumN ? (mine ? sumW : -sumW) / sumN : 0, f = sumN ? pq - (depth ? fpu : fpuRoot) : 0, sq = cPuct * Math.sqrt(Math.max(1, sumN));
+      let cut = -1; // oppPw:これより P が小さい未訪問の手は候補に入れない
+      if (o.oppPw && !mine) { const K = 6 + Math.floor(2 * Math.sqrt(node.n)); if (K < m) cut = Array.from(PM.subarray(0, m)).sort((x, y) => y - x)[K - 1]; }
       let b = 0, bs = -Infinity;
-      for (let i = 0; i < m; i++) { const e = PE[i], q = e.n ? (mine ? e.w : -e.w) / e.n : f, s = q + (sq * PM[i]) / (1 + e.n); if (s > bs) { bs = s; b = i; } }
+      for (let i = 0; i < m; i++) { const e = PE[i]; if (PM[i] < cut && e.n === 0) continue; const q = e.n ? (mine ? e.w : -e.w) / e.n : f, s = q + (sq * PM[i]) / (1 + e.n); if (s > bs) { bs = s; b = i; } }
       const e = PE[b];
       path.push(e);
       step(g, PA[b]);
@@ -112,11 +118,36 @@ export function searchNet(truth: GameState, o: NetBotOpts, reuse?: Node | null):
   return { action: bestA, value: bestV, iters, ms: performance.now() - t0, root, child: bestE?.child ?? null };
 }
 
+/**
+ * ネットワークのマリガン(Carbon E1):32通りの戻し方×同じシードの組で引き直し、ロールアウトで自分の starts ターン目の始めまで進めて、ネットワークの価値の平均で選ぶ。
+ * 残す札が同じになる戻し方は1回だけ計算する
+ */
+export function netMulligan(truth: GameState, net: Net, o: { starts?: number; samples?: number; seed?: number; determinize?: DeterminizeOpts } = {}): Action {
+  const me = truth.active as Side, n = Math.min(5, truth.players[me].hand.length), K = o.samples ?? 24, starts = o.starts ?? 2, hand = truth.players[me].hand;
+  let s = (o.seed ?? truth.seq * 2654435761 + 12345) >>> 0 || 1; const seeds = Array.from({ length: K }, () => (s = nextU32(s)));
+  const seen = new Set<string>(); let best = 0, bv = -Infinity;
+  for (let m = 0; m < 1 << n; m++) {
+    const kept = hand.slice(0, n).filter((_, i) => !(m & (1 << i))).map((c) => `${c.defId}:${c.owner}`).sort().join(",");
+    if (seen.has(kept)) continue; seen.add(kept);
+    let sum = 0;
+    for (const sd of seeds) {
+      const g = determinize(truth, me, sd, o.determinize);
+      step(g, pack(AK.Mulligan, m));
+      if (g.phase === 1) step(g, pack(AK.Mulligan, 0)); // 相手のマリガン(仮に戻さない)
+      rolloutToTurn(g, me, starts, { v: (sd ^ 0x9e3779b9) >>> 0 || 1 });
+      if (g.winner !== -1) sum += g.winner === me ? 1 : g.winner === 2 ? 0 : -1;
+      else { encode(g, enc); const v = evalNet(net, enc).v; sum += g.active === me ? v : -v; }
+    }
+    if (sum > bv) { bv = sum; best = m; }
+  }
+  return pack(AK.Mulligan, best);
+}
+
 /** 同じ自分のターンの間は木を持ち越す CPU。対局ごとに1つ作る */
 export function createNetBot(o: NetBotOpts) {
   let reuse: Node | null = null, turn = -1, side = -1;
   return (g: GameState): Action => {
-    if (g.phase === 1) return chooseMulligan(g, { turns: o.mulliganTurns ?? 1 });
+    if (g.phase === 1) return o.netMull ? netMulligan(g, o.net, { starts: o.netMull, determinize: o.determinize }) : chooseMulligan(g, { turns: o.mulliganTurns ?? 1 });
     if (g.turn !== turn || g.active !== side) { reuse = null; turn = g.turn; side = g.active; }
     const r = searchNet(g, o, reuse);
     reuse = r.child && !revealsInfo(g, r.action) ? r.child : null;

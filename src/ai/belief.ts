@@ -115,23 +115,29 @@ export function determinize(truth: GameState, viewer: Side, seed: number, opts: 
     const arch = opts.archetype ? pickArchetype(g, enemySide(viewer), seen, opts.archetype, s) : null;
     const archKO = arch ? arch.ko.filter((id) => !seen.has(id)) : [];
     const archFate = arch ? arch.fate.filter((id) => !seen.has(id)) : [];
-    for (let i = 0; i < pool.length; i++) {
-      const d = CARDS[pool[i].origDefId];
+    // 見せていない札を差し替える。手札・山札だけでなく、使わずに捨てて次の山札に戻る札(returnPool)も同じ(正体が漏れていた。Carbon E1 2026-12-15)
+    const swap = new Map<number, number>(); // 本当の札 → 仮の札(デッキに登録した札の一覧も揃える)
+    const back = opp.returnPool.slice();
+    for (const list0 of [pool, back]) for (let i = 0; i < list0.length; i++) {
+      const c = list0[i], d = CARDS[c.origDefId];
       if (d.derived || (d.kind !== "keyOrder" && d.kind !== "fate")) continue;
-      if (seen.has(pool[i].origDefId)) continue;
+      if (seen.has(c.origDefId)) continue;
       const list = d.kind === "keyOrder" ? freeKO : freeFate;
       const al = d.kind === "keyOrder" ? archKO : archFate;
+      let id = -1;
       if (al.length) {
         s.v = nextU32(s.v);
-        const id = al.splice(s.v % al.length, 1)[0];
+        id = al.splice(s.v % al.length, 1)[0];
         const k = list.indexOf(id);
         if (k >= 0) list.splice(k, 1);
-        pool[i] = makeCard(g, id, -1);
-        continue;
-      }
-      if (!list.length) continue;
-      pool[i] = makeCard(g, pickWeighted(list, s), -1);
+      } else if (list.length) id = pickWeighted(list, s);
+      if (id < 0) continue;
+      const n = makeCard(g, id, -1);
+      if (c.flags & CardFlag.Registered) { n.flags |= CardFlag.Registered; swap.set(c.origDefId, id); }
+      list0[i] = n;
     }
+    opp.returnPool = back;
+    opp.registered = opp.registered.map((id) => swap.get(id) ?? id);
   }
   shuffle(pool, s);
   opp.hand = pinned.concat(pool.slice(0, handSize - pinned.length));
