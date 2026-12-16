@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/reply-test.ts --only 2 --ms 100 --oms 1000 --out {out} --start {start} --max {n}", "shards": 20, "per": 60}
