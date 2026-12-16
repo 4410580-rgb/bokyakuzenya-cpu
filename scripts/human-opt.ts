@@ -78,7 +78,7 @@ export function scene(i: number): GameState {
 const match = (g: GameState, [k, ow, t]: Tok) => { const p = g.players[g.active], L = legalActions(g).filter((x) => k === KK ? aKind(x) === AK.Burst && aIndex(x) === ow : aKind(x) === AK.PlayCard && CARDS[p.hand[aIndex(x)].defId].key === k && p.hand[aIndex(x)].owner === ow);
   return L.find((x) => t < 0 || aTarget(x) === t) ?? (t >= 4 ? L.find((x) => aTarget(x) >= 4 && aTarget(x) < 8) : undefined); }; // 対象が倒れていたら別の敵
 /** 決めた順番で打つ(打てなくなった手は飛ばす)。選択は CPU に任せる。最後にターンを終える */
-function runLine(g: GameState, line: Tok[], bot: (g: GameState) => number) {
+export function runLine(g: GameState, line: Tok[], bot: (g: GameState) => number) {
   const turn = g.turn, live = () => g.winner === -1 && g.turn === turn, settle = () => { while (live() && g.pending) step(g, bot(g)); };
   for (const t of line) { if (!live()) return; const a = match(g, t); if (a === undefined) continue; step(g, a); settle(); }
   if (live()) step(g, pack(AK.EndTurn));
