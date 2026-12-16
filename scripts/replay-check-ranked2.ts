@@ -12,7 +12,7 @@ import { POISON_DECK } from "../src/verify/teams.ts";
 type UnitRow = { hp: number | null; mad: number | null; shield: number | null; st: Map<string, number>; fate: string; dead: boolean };
 type Ev = { id: string; title: string; line: number; units: (UnitRow | null)[]; ap: [string, string]; hand: [number | null, number | null]; deck: [number | null, number | null] };
 
-const path = process.argv[2] ?? "data/records/20261215-ranked2/記録.md";
+const path = (process.argv[2]?.endsWith(".md") ? process.argv[2] : "data/records/20261215-ranked2/記録.md");
 const lines = readFileSync(path, "utf8").split("\n");
 const evs = new Map<string, Ev>();
 {
@@ -70,7 +70,7 @@ function turnOf(id: string): number { let t = 0; TURN_START.forEach((x, i) => { 
 
 // ---------- 盤面を engine に置く ----------
 const filler = (g: GameState) => makeCard(g, cardId("幻視"), -1);
-function build(fromId: string, toTurn = turnOf(fromId)): GameState {
+export function build(fromId: string, toTurn = turnOf(fromId)): GameState {
   const ev = evs.get(fromId)!;
   const T = toTurn;
   const g = newGame([ME, OPP], 1, 1);
@@ -304,6 +304,7 @@ function cardCounts(g: GameState, to: Ev): string[] {
   return out;
 }
 
+if (/replay-check-ranked2/.test(process.argv[1])) {
 let bad = 0;
 for (const c of CHECKS) {
   const g = build(c.from, c.turnOverride);
@@ -320,3 +321,4 @@ for (const c of CHECKS) {
   if (process.env.LOG && d.length) for (const l of g.log ?? []) console.log(`      | ${"  ".repeat(l.depth)}${l.text}`);
 }
 console.log(`\n${CHECKS.length} 手のうち、合わない手 ${bad}`);
+}
