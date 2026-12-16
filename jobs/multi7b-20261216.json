@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/branch-test.ts multi7b --ms 100 --out {out} --start {start} --max {n}", "shards": 10, "per": 400}

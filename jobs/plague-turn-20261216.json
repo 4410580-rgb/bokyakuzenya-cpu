@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/plague-turn.ts --ms 100 --out {out} --start {start} --max {n}", "shards": 20, "per": 800}
