@@ -57,7 +57,7 @@ jobs:
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      max-parallel: 20
+      max-parallel: 15 # 同時に動かせる台数は GitHub のアカウント全体で共有。ほかの repo(コネクタの APK など)の分を空けておく(2026-12-16)
       matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
