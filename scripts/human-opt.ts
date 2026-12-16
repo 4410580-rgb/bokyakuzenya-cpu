@@ -75,7 +75,7 @@ export const SPECS_A: Spec[] = [
   { from: "0047", name: "A さんの3ターン目", hand: u6, deck: less(opAll, [...u6, ...o5]), opp: less(myAll, d5), hist: [[2, D1, 6], [3, A0, 0], [4, C1, 5], [4, A1, 4], [5, K1, 2], [5, A3, 0], [5, D2, 2]], seen: [[FU, TA, NE], [BL, SUN]],
     human: [[GI, -1, 4], [SI, -1, 4], [CB, 5, -1], [C2, 5, 1]],
     extra: [["絞殺を環行に", [[GI, -1, 4], [SI, -1, 4], [CB, 5, -1], [C2, 5, 2]]], ["絞殺をサルバドルに", [[GI, -1, 4], [SI, -1, 4], [CB, 5, -1], [C2, 5, 3]]], ["絞殺でアイギスを倒す", [[GI, -1, 4], [SI, -1, 4], [CB, 5, -1], [C2, 5, 0]]], ["狂乱の促進を打たない", [[GI, -1, 4], [SI, -1, 4], [C2, 5, 1]]], ["絞殺でアイギスを倒して狂乱の促進は打たない", [[GI, -1, 4], [SI, -1, 4], [C2, 5, 0]]], ["銀嶺の覚悟を残す", [[SI, -1, 4], [CB, 5, -1], [C2, 5, 1]]], ["告死の魔弾", [[GI, -1, 4], [X, 7, -1]]]] },
-  { from: "0066", name: "A さんの4ターン目", hand: [at(5), at(4), [X1, 7], [X, 7], [X2, 7], [D0, 6], [D2, 6], [A0, 4], [A3, 4]], deck: [[KA, -1], at(5), [RI, -1]], opp: [[V1, 3], [V2, 3], [K3, 2], [N4, 1], [KA, -1], [D2, 2, -3], at(3), [V3, 3]], hist: h7, seen: [seenD, seenA],
+  { from: "0066", name: "A さんの4ターン目", hand: [at(5), at(4), [X1, 7], [X, 7], [X2, 7], [D0, 6], [D2, 6], [A0, 4], [A3, 4]], deck: [[KA, -1], at(5), [RI, -1]], opp: [[V1, 3], [V2, 3, -1], [K3, 2], [N4, 1], [KA, -1], [D2, 2, -3], at(3), [V3, 3]], hist: h7, seen: [seenD, seenA],
     human: [[X, 7, -1], [KK, 4, 1], [KK, 7, -1], [A0, 4, -1], [A, 5, -1], [A, 4, -1], [X1, 7, -1]],
     extra: [["昏睡を環行に", [[X, 7, -1], [KK, 4, 2], [KK, 7, -1], [A0, 4, -1], [A, 5, -1], [A, 4, -1], [X1, 7, -1]]], ["昏睡をサルバドルに", [[X, 7, -1], [KK, 4, 3], [KK, 7, -1], [A0, 4, -1], [A, 5, -1], [A, 4, -1], [X1, 7, -1]]], ["回帰の扉を越えも使う", [[X, 7, -1], [KK, 4, 1], [KK, 7, -1], [A0, 4, -1], [A, 5, -1], [A, 4, -1], [X1, 7, -1], [KA, -1, -1]]], ["魂喰らいと凝視", [[D2, 6, -1], [A3, 4, 3], [KK, 4, 1], [KK, 7, -1], [A0, 4, -1], [A, 5, -1], [A, 4, -1]]]] },
   { from: "0090", name: "A さんの5ターン目", hand: [at(7), at(5), [X2, 7], [D0, 6], [D1, 6], [D2, 6], [D2, 6], [GE, -1], [RI, -1], [KA, -1]], deck: [...cle, at(6), at(6), [D0, 6], at(7), [X, 7], [X1, 7], [X2, 7]],
@@ -141,16 +141,19 @@ if (cmd === "gen") {
   writeFileSync(opt("--out", "/tmp/cands.json"), JSON.stringify(out));
 } else if (cmd === "eval") {
   const C = JSON.parse(readFileSync(opt("--cands", ""), "utf8")) as Cand[][], st = Number(opt("--start", "0")), n = Number(opt("--max", "7")), ms = Number(opt("--ms", "100")), oms = Number(opt("--oms", String(ms))), sd = Number(opt("--seed", "0")), bases = LIST.map((_, i) => scene(i));
-  for (let p = st; p < st + n; p++) { const i = p % LIST.length, w = Math.floor(p / LIST.length), world = determinize(bases[i], SIDE, 1000003 * (w + 1 + sd * 100000)), r: number[] = [];
+  // --only 0,1,2:回すターンの番号 / --open 1:世界を作る時に、相手の見えていない札を本物のまま混ぜる(手札と山札の分かれ方だけ乱数。対戦中の CPU は今までどおり推測)
+  const idx = opt("--only", LIST.map((_, i) => i).join(",")).split(",").map(Number), openDeck = opt("--open", "0") === "1";
+  for (let p = st; p < st + n; p++) { const i = idx[p % idx.length], w = Math.floor(p / idx.length), world = determinize(bases[i], SIDE, 1000003 * (w + 1 + sd * 100000), { openDeck }), r: number[] = [];
     for (const c of C[i]) { const g = cloneGame(world), bots = [0, 1].map((x) => createCpu({ timeMs: x === SIDE ? ms : oms })); if (c.line) runLine(g, c.line, bots[SIDE]); for (let k = 0; g.winner === -1 && k < 3000; k++) step(g, bots[g.active](g)); r.push(g.winner === SIDE ? 1 : g.winner === 1 - SIDE ? 0 : 0.5); }
     appendFileSync(opt("--out", "/tmp/hopt.jsonl"), JSON.stringify({ i, w, r }) + "\n"); console.log(i, w, r.join(" ")); }
 } else if (cmd === "judge") {
   const C = JSON.parse(readFileSync(opt("--cands", ""), "utf8")) as Cand[][], R = readFileSync(process.argv[3], "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as { i: number; w: number; r: number[] }), top = Number(opt("--top", "0")), z = Number(opt("--z", "1.96")), next: Cand[][] = [];
+  const keep = opt("--keep", "") ? JSON.parse(readFileSync(opt("--keep", ""), "utf8")) as Cand[][] : null; // 順位に関わらず次の段に残す候補(ターンごと)
   LIST.forEach((s, i) => { const q = R.filter((x) => x.i === i), n = q.length; if (!n) { next.push(C[i]); return; }
     const av = C[i].map((_, k) => q.reduce((t, x) => t + x.r[k], 0) / n), ord = av.map((_, k) => k).sort((a, b) => av[b] - av[a]);
     console.log(`\n## ${s.name} ${n}組・候補${C[i].length} 人の手 ${(100 * av[0]).toFixed(1)}%(${ord.indexOf(0) + 1}位)`);
     for (const k of ord.slice(0, Number(opt("--show", "8")))) { const d = av[k] - av[0], v = Math.sqrt(q.reduce((t, x) => t + (x.r[k] - x.r[0] - d) ** 2, 0) / n); console.log(`${(100 * av[k]).toFixed(1)}% 差${(100 * d).toFixed(1)} ±${(100 * z * v / Math.sqrt(n)).toFixed(1)} ${C[i][k].name}|${C[i][k].line ? show(C[i][k].line!) : ""}`); }
-    if (top) next.push([C[i][0], ...ord.filter((k) => k !== 0).slice(0, top).map((k) => C[i][k])]); });
+    if (top) { const t = [C[i][0], ...ord.filter((k) => k !== 0).slice(0, top).map((k) => C[i][k])], has = new Set(t.map((c) => JSON.stringify(c.line))); for (const c of keep?.[i] ?? []) if (!has.has(JSON.stringify(c.line))) t.push(c); next.push(t); } });
   if (opt("--next", "")) writeFileSync(opt("--next", ""), JSON.stringify(next));
 }
 }
