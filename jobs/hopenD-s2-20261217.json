@@ -1,0 +1,1 @@
+{"cmd": "npx tsx scripts/human-opt.ts eval --only 2,3,4 --open 1 --cands data/opt/ranked2-open-s2.json --ms 100 --oms 400 --seed 22 --out {out} --start {start} --max {n}", "shards": 7, "per": 215}
